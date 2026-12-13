@@ -1,0 +1,1729 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B63A8">
+<meta name="color-scheme" content="light dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Voos">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Diário de Voos</title>
+<style>
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; }
+img { max-width: 100%; }
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Layout: one narrow column, ruled list like a departures board; sheets slide over for add/edit/import. */
+:root {
+  --bg: #F4F6F8;
+  --surface: #FFFFFF;
+  --ink: #0F1B26;
+  --muted: #52626F;
+  --line: #DCE2E8;
+  --accent: #0B63A8;
+  --on-accent: #FFFFFF;
+  --soft: #E4EFF8;
+  --danger: #B3261E;
+  --scrim: rgba(15, 27, 38, 0.45);
+  --font: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0C1319; --surface: #131C24; --ink: #E7EDF2; --muted: #98A8B5; --line: #243340;
+    --accent: #5DB1EA; --on-accent: #06121B; --soft: #16293A; --danger: #F2867F; --scrim: rgba(0, 0, 0, 0.6);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0C1319; --surface: #131C24; --ink: #E7EDF2; --muted: #98A8B5; --line: #243340;
+  --accent: #5DB1EA; --on-accent: #06121B; --soft: #16293A; --danger: #F2867F; --scrim: rgba(0, 0, 0, 0.6);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html.locked { overflow: hidden; }
+body {
+  background: var(--bg); color: var(--ink); font: 15px/1.45 var(--font);
+  padding-block: 20px 48px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 920px; margin: 0 auto; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+h1 { font-size: 24px; line-height: 1.15; font-weight: 600; letter-spacing: -0.01em; margin: 0; text-wrap: balance; }
+h2 { font-size: 16px; font-weight: 600; margin: 0; text-wrap: balance; }
+.muted { color: var(--muted); }
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+/* buttons */
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); font-weight: 500; }
+.btn:hover { border-color: var(--muted); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.primary:hover { filter: brightness(1.06); }
+.btn.ghost { background: transparent; border-color: transparent; color: var(--muted); padding: 0 12px; }
+.btn.ghost:hover { color: var(--ink); border-color: var(--line); }
+.btn.danger { color: var(--danger); border-color: var(--line); }
+.btn.danger.armed { background: var(--danger); border-color: var(--danger); color: var(--surface); }
+.btn[disabled] { opacity: 0.5; cursor: default; }
+
+/* header */
+.top { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.sub { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
+.tabs { display: flex; gap: 4px; margin-top: 20px; border-bottom: 1px solid var(--line); }
+.tab { background: none; border: 0; padding: 10px 14px; min-height: 44px; color: var(--muted); font-weight: 500; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+.filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 16px; }
+.filters .grow { flex: 1 1 200px; min-width: 0; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface); }
+.seg button { border: 0; background: none; min-height: 42px; padding: 0 14px; color: var(--muted); font-weight: 500; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--soft); color: var(--ink); }
+input[type=text], input[type=search], input[type=date], input[type=time], select, textarea {
+  width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface);
+}
+textarea { min-height: 76px; resize: vertical; }
+select { appearance: auto; }
+.filters select { width: auto; min-width: 120px; }
+
+/* status + empty */
+.status { margin-top: 16px; padding: 10px 14px; border-radius: 8px; background: var(--soft); font-size: 14px; }
+.empty { padding: 56px 0; text-align: center; }
+.empty p { margin: 6px auto 20px; max-width: 42ch; color: var(--muted); }
+.empty .actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+
+/* list */
+.year-head { display: flex; justify-content: space-between; align-items: baseline; margin-top: 28px; padding-bottom: 6px; border-bottom: 1px solid var(--ink); font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.year-head b { font-family: var(--mono); font-size: 15px; color: var(--ink); letter-spacing: 0; }
+.row { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); }
+.rowmain { flex: 1; min-width: 0; display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 14px; align-items: center; text-align: left; background: none; border: 0; padding: 14px 0; }
+.rowmain:hover .route { color: var(--accent); }
+.date { text-align: center; line-height: 1.1; }
+.date b { display: block; font: 600 22px var(--mono); }
+.date span { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.route { font: 600 20px var(--mono); letter-spacing: 0.02em; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.route .arrow { color: var(--muted); font-weight: 400; }
+.cities { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+.meta { color: var(--muted); font-size: 13px; margin-top: 2px; overflow-wrap: anywhere; }
+.meta .mono { font-size: 12.5px; }
+.pax { display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
+.tag { font-size: 11px; line-height: 1; padding: 4px 8px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.tag.mia { background: var(--soft); border-color: var(--accent); color: var(--ink); font-weight: 500; }
+.thumb { flex: none; width: 56px; height: 56px; padding: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--soft); }
+.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.nores { padding: 36px 0; text-align: center; color: var(--muted); }
+.tools { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 36px; padding-top: 14px; border-top: 1px solid var(--line); }
+
+/* analyses */
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; margin-top: 24px; background: var(--line); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.tile { background: var(--surface); padding: 14px 16px; min-width: 0; }
+.tile .k { font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.tile .v { font: 600 24px/1.2 var(--mono); margin-top: 2px; white-space: nowrap; }
+.tile .s { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+.bounds { margin: 12px 0 0; color: var(--muted); font-size: 14px; }
+.panel-block { margin-top: 32px; }
+.panel-block header { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.panel-block .ctl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.panel-block select { width: auto; min-height: 42px; }
+.caption { margin: 10px 0 0; font-size: 12.5px; color: var(--muted); }
+.years { display: flex; align-items: flex-end; gap: 10px; height: 190px; padding-top: 8px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+.ycol { flex: 1 0 34px; max-width: 72px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; }
+.ycol .val { font: 500 12px var(--mono); }
+.ycol .bar { width: 100%; max-width: 40px; background: var(--accent); border-radius: 4px 4px 0 0; min-height: 2px; }
+.ycol .bar.zero { background: var(--line); }
+.yaxis { display: flex; gap: 10px; padding-top: 6px; overflow: hidden; }
+.yaxis span { flex: 1 0 34px; max-width: 72px; text-align: center; font: 12px var(--mono); color: var(--muted); }
+.rank { display: grid; gap: 2px; }
+.rk { display: grid; grid-template-columns: minmax(84px, 32%) minmax(0, 1fr) auto; gap: 12px; align-items: center; width: 100%; background: none; border: 0; padding: 6px 0; text-align: left; }
+.rk:hover .lab { color: var(--accent); }
+.rk .lab { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rk .track { display: block; height: 14px; }
+.rk .fill { height: 100%; background: var(--accent); border-radius: 0 4px 4px 0; min-width: 2px; }
+.rk .num { font: 500 13px var(--mono); white-space: nowrap; text-align: right; min-width: 72px; }
+.more { margin-top: 8px; }
+
+.records { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 28px; margin: 16px 0 0; }
+.records > div { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.records dt { color: var(--muted); flex: none; }
+.records dd { margin: 0; text-align: right; min-width: 0; overflow-wrap: anywhere; }
+.hint { color: var(--muted); font-size: 12.5px; letter-spacing: 0; text-transform: none; }
+.mapsvg { width: 100%; height: auto; display: block; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.mapsvg .mg line { stroke: var(--line); stroke-width: 1; }
+.mapsvg .mg text { fill: var(--muted); font: 18px var(--mono); }
+.mapsvg .arc { fill: none; stroke: var(--accent); opacity: 0.55; stroke-linecap: round; }
+.mapsvg .hit { fill: none; stroke: transparent; stroke-width: 16px; pointer-events: stroke; }
+.mapsvg .dot { fill: var(--accent); stroke: var(--surface); stroke-width: 2.5px; }
+.mapsvg .lbl { fill: var(--ink); font: 600 24px var(--mono); }
+.recap { max-width: 560px; margin-top: 24px; padding: 28px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.rc-year { font: 600 56px/1 var(--mono); }
+.rc-who { margin-top: 8px; color: var(--muted); }
+.rc-big { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 28px; }
+.rc-big b { display: block; font: 600 28px/1.1 var(--mono); white-space: nowrap; }
+.rc-big span { color: var(--muted); font-size: 13px; }
+.rc-list { margin: 24px 0 0; }
+.rc-list > div { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-top: 1px solid var(--line); font-size: 14.5px; }
+.rc-list dt { color: var(--muted); flex: none; }
+.rc-list dd { margin: 0; text-align: right; min-width: 0; overflow-wrap: anywhere; }
+
+/* sheets */
+.sheet { position: fixed; inset: 0; z-index: 30; display: flex; align-items: flex-start; justify-content: center; overflow-y: auto; padding: max(16px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px)); }
+.sheet .backdrop { position: fixed; inset: 0; background: var(--scrim); }
+.sheet .panel { position: relative; width: 100%; max-width: 640px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin: auto 0; }
+.sheet .phead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; gap: 12px; }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.grid .full { grid-column: 1 / -1; }
+.fld { display: grid; gap: 6px; min-width: 0; align-content: start; }
+.fld > span, .lbl { font-size: 12px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+.place { display: grid; grid-template-columns: 92px minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.place input.code { font-family: var(--mono); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { position: relative; }
+.chip input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.chip span { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-radius: 8px; border: 1px solid var(--line); color: var(--muted); font-weight: 500; }
+.chip input:checked + span { background: var(--soft); color: var(--ink); border-color: var(--accent); }
+.chip input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.photo { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.photo .pv { width: 96px; height: 96px; border-radius: 8px; border: 1px dashed var(--line); background: var(--soft); overflow: hidden; display: grid; place-items: center; color: var(--muted); font-size: 12px; text-align: center; }
+.photo .pv img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.photo input[type=file] { display: none; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; margin-top: 20px; }
+.actions .spacer { flex: 1; }
+.msg { margin: 14px 0 0; color: var(--danger); font-size: 14px; min-height: 0; }
+.msg:empty { display: none; }
+.map { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; }
+.preview { margin: 14px 0 0; padding: 10px 14px; border-radius: 8px; background: var(--soft); font-size: 14px; }
+.ptable { margin-top: 10px; overflow-x: auto; }
+.ptable table { border-collapse: collapse; font: 12.5px var(--mono); min-width: 100%; }
+.ptable td, .ptable th { padding: 4px 10px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+.progress { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin-top: 12px; }
+.progress i { display: block; height: 100%; width: 0; background: var(--accent); }
+
+/* lightbox, tooltip, toast */
+.lightbox { position: fixed; inset: 0; z-index: 40; background: rgba(0, 0, 0, 0.88); display: grid; place-items: center; padding: 16px; }
+.lightbox figure { margin: 0; max-width: 100%; max-height: 100%; display: grid; gap: 10px; justify-items: center; }
+.lightbox img { max-width: 100%; max-height: 80vh; border-radius: 8px; display: block; }
+.lightbox figcaption { color: #E7EDF2; font-size: 14px; text-align: center; }
+.lightbox button { position: absolute; top: max(12px, env(safe-area-inset-top, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); background: rgba(255,255,255,0.14); border: 0; color: #fff; border-radius: 8px; min-height: 44px; padding: 0 16px; }
+#tip { position: fixed; z-index: 50; pointer-events: none; padding: 6px 10px; border-radius: 6px; background: var(--ink); color: var(--bg); font-size: 12.5px; white-space: nowrap; }
+#toast { position: fixed; left: 50%; bottom: max(20px, env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 60; background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 8px; font-size: 14px; max-width: calc(100vw - 32px); }
+
+@media (max-width: 560px) {
+  .grid, .map { grid-template-columns: minmax(0, 1fr); }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .records { grid-template-columns: minmax(0, 1fr); }
+  .rc-big b { font-size: 22px; }
+  .place { grid-template-columns: 84px minmax(0, 1fr); }
+  .place .country { grid-column: 1 / -1; }
+  .rowmain { grid-template-columns: 44px minmax(0, 1fr); }
+  .rowmain .pax { grid-column: 2; flex-direction: row; justify-content: flex-start; }
+  .rk { grid-template-columns: minmax(72px, 34%) minmax(0, 1fr) auto; gap: 8px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rk .fill, .ycol .bar { transition: width 0.3s ease, height 0.3s ease; }
+}
+</style>
+</head>
+<body>
+<input type="file" id="restore-file" accept=".json,application/json" hidden>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>Diário de Voos</h1>
+      <p class="sub" id="sub">A carregar…</p>
+    </div>
+    <button class="btn primary" id="btn-new" type="button">Novo voo</button>
+  </header>
+
+  <div class="status" id="status" hidden></div>
+
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" id="tab-voos" aria-selected="true" data-tab="voos">Voos</button>
+    <button class="tab" role="tab" id="tab-analises" aria-selected="false" data-tab="analises">Análises</button>
+    <button class="tab" role="tab" id="tab-mapa" aria-selected="false" data-tab="mapa">Mapa</button>
+    <button class="tab" role="tab" id="tab-resumo" aria-selected="false" data-tab="resumo">Resumo</button>
+  </div>
+
+  <div class="filters" id="filters">
+    <div class="seg" id="paxseg" role="group" aria-label="Passageiro"></div>
+    <select id="yearsel" aria-label="Ano"></select>
+    <input class="grow" type="search" id="q" placeholder="Pesquisar destino, companhia, voo…" aria-label="Pesquisar">
+  </div>
+
+  <main>
+    <section id="view-voos"></section>
+    <section id="view-analises" hidden></section>
+    <section id="view-mapa" hidden></section>
+    <section id="view-resumo" hidden></section>
+  </main>
+</div>
+
+<!-- Add / edit flight -->
+<div class="sheet" id="sheet-flight" hidden>
+  <div class="backdrop" data-close></div>
+  <form class="panel" id="f-form" autocomplete="off" novalidate>
+    <div class="phead"><h2 id="f-title">Novo voo</h2><button type="button" class="btn ghost" data-close>Fechar</button></div>
+    <div class="grid">
+      <label class="fld"><span>Data</span><input type="date" id="f-date" required></label>
+      <div class="fld"><span>Passageiros</span><div class="chips" id="f-pax"></div></div>
+      <label class="fld"><span>Nº do voo</span><input type="text" id="f-flightNo" class="mono" placeholder="TP1932" autocapitalize="characters"></label>
+      <label class="fld"><span>Companhia</span><input type="text" id="f-airline" list="dl-airlines" placeholder="TAP Air Portugal"></label>
+      <div class="fld full"><span>Origem</span>
+        <div class="place">
+          <input type="text" id="f-from" class="code" list="dl-airports" maxlength="3" placeholder="OPO" aria-label="Código IATA de origem" autocapitalize="characters">
+          <input type="text" id="f-fromCity" placeholder="Cidade" aria-label="Cidade de origem">
+          <input type="text" id="f-fromCountry" class="country" placeholder="País" aria-label="País de origem">
+        </div>
+      </div>
+      <div class="fld full"><span>Destino</span>
+        <div class="place">
+          <input type="text" id="f-to" class="code" list="dl-airports" maxlength="3" placeholder="LHR" aria-label="Código IATA de destino" autocapitalize="characters">
+          <input type="text" id="f-toCity" placeholder="Cidade" aria-label="Cidade de destino">
+          <input type="text" id="f-toCountry" class="country" placeholder="País" aria-label="País de destino">
+        </div>
+      </div>
+      <label class="fld"><span>Partida (hora local)</span><input type="time" id="f-dep"></label>
+      <label class="fld"><span>Chegada (hora local)</span><input type="time" id="f-arr"></label>
+      <label class="fld"><span>Duração do voo</span><input type="text" id="f-duration" class="mono" placeholder="2:15" inputmode="text"><small class="hint" id="f-dur-hint"></small></label>
+      <label class="fld"><span>Classe</span>
+        <select id="f-cabin"><option value="">—</option><option>Económica</option><option>Premium Economy</option><option>Executiva</option><option>Primeira</option></select>
+      </label>
+      <label class="fld"><span>Lugar</span><input type="text" id="f-seat" class="mono" placeholder="14A" autocapitalize="characters"></label>
+      <label class="fld"><span>Avião</span><input type="text" id="f-aircraft" placeholder="A320"></label>
+      <label class="fld"><span>Motivo</span>
+        <select id="f-purpose"><option value="">—</option><option>Lazer</option><option>Trabalho</option><option>Família</option><option>Outro</option></select>
+      </label>
+      <label class="fld"><span>Viagem</span><input type="text" id="f-trip" list="dl-trips" placeholder="Londres, agosto 2024"></label>
+      <label class="fld full"><span>Notas</span><textarea id="f-notes"></textarea></label>
+      <div class="fld full" id="f-photo-wrap"><span>Foto da viagem</span>
+        <div class="photo">
+          <div class="pv" id="f-pv">Sem foto</div>
+          <label class="btn" for="f-file" id="f-file-btn">Escolher foto</label>
+          <input type="file" id="f-file" accept="image/*">
+          <button type="button" class="btn ghost" id="f-photo-rm" hidden>Remover</button>
+        </div>
+      </div>
+    </div>
+    <p class="msg" id="f-msg" role="alert"></p>
+    <div class="actions">
+      <button type="button" class="btn danger" id="f-del" hidden>Apagar voo</button>
+      <button type="button" class="btn" id="f-return" hidden>Criar voo de regresso</button>
+      <span class="spacer"></span>
+      <button type="submit" class="btn primary" id="f-save">Guardar</button>
+    </div>
+  </form>
+</div>
+
+<!-- Import -->
+<div class="sheet" id="sheet-import" hidden>
+  <div class="backdrop" data-close></div>
+  <div class="panel">
+    <div class="phead"><h2>Importar voos</h2><button type="button" class="btn ghost" data-close>Fechar</button></div>
+    <p class="muted" style="margin:0 0 14px">Escolhe o ficheiro Excel (.xlsx) ou CSV com os teus voos. A primeira linha deve ter os nomes das colunas. Voos que já existem são ignorados.</p>
+    <input type="file" id="i-file" accept=".xlsx,.xls,.csv,.txt" aria-label="Ficheiro a importar">
+    <div id="i-body" hidden>
+      <label class="fld" id="i-sheetwrap" style="margin-top:14px" hidden><span>Folha</span><select id="i-sheet"></select></label>
+      <p class="lbl" style="margin:16px 0 8px">Colunas</p>
+      <div class="map" id="i-map"></div>
+      <div class="fld" style="margin-top:16px"><span>Passageiro dos voos importados</span><div class="chips" id="i-pax"></div></div>
+      <div class="preview" id="i-prev"></div>
+      <div class="ptable" id="i-table"></div>
+      <div class="progress" id="i-prog" hidden><i></i></div>
+      <p class="msg" id="i-msg" role="alert"></p>
+      <div class="actions"><button class="btn primary" id="i-go" type="button">Importar</button></div>
+    </div>
+    <p class="msg" id="i-err" role="alert"></p>
+  </div>
+</div>
+
+<!-- Mark Mia -->
+<div class="sheet" id="sheet-mia" hidden>
+  <div class="backdrop" data-close></div>
+  <div class="panel">
+    <div class="phead"><h2>Marcar os voos da Mia</h2><button type="button" class="btn ghost" data-close>Fechar</button></div>
+    <p class="muted" style="margin:0 0 14px">Marca a Mia em todos os voos a partir de uma data. Depois podes retirar a marca num voo, editando-o.</p>
+    <div class="grid">
+      <label class="fld"><span>A partir de</span><input type="date" id="m-from"></label>
+      <div class="fld"><span>Voos a marcar</span><div id="m-count" class="mono" style="min-height:44px;display:flex;align-items:center">—</div></div>
+    </div>
+    <p class="msg" id="m-msg" role="alert"></p>
+    <div class="actions"><button class="btn primary" id="m-go" type="button" disabled>Marcar</button></div>
+  </div>
+</div>
+
+<!-- Names -->
+<div class="sheet" id="sheet-names" hidden>
+  <div class="backdrop" data-close></div>
+  <form class="panel" id="n-form" autocomplete="off">
+    <div class="phead"><h2>Nomes dos passageiros</h2><button type="button" class="btn ghost" data-close>Fechar</button></div>
+    <div class="grid">
+      <label class="fld"><span>Passageiro 1</span><input type="text" id="n-me"></label>
+      <label class="fld"><span>Passageiro 2</span><input type="text" id="n-kid"></label>
+      <label class="fld"><span>Marca da filha</span><input type="text" id="n-mia"></label>
+    </div>
+    <p class="msg" id="n-msg" role="alert"></p>
+    <div class="actions"><button type="submit" class="btn primary">Guardar</button></div>
+  </form>
+</div>
+
+<div class="lightbox" id="lightbox" hidden><button type="button" id="lb-close">Fechar</button><figure><img id="lb-img" alt=""><figcaption id="lb-cap"></figcaption></figure></div>
+<div id="tip" hidden></div>
+<div id="toast" role="status" hidden></div>
+<datalist id="dl-airports"></datalist>
+<datalist id="dl-airlines"></datalist>
+<datalist id="dl-trips"></datalist>
+
+<script>
+/* Local storage layer. It answers the same calls the app makes inside Claude, but keeps everything in IndexedDB on this device. */
+(function () {
+  'use strict';
+  var docs = new Map(), blobs = new Map(), idb = null, listeners = [], muted = false;
+  function openDb() {
+    return new Promise(function (res, rej) {
+      var r = indexedDB.open('diario-de-voos', 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore('docs', { keyPath: 'path' }); r.result.createObjectStore('blobs', { keyPath: 'id' }); };
+      r.onsuccess = function () { res(r.result); };
+      r.onerror = function () { rej(r.error); };
+    });
+  }
+  function tx(store, mode, fn) {
+    return new Promise(function (res, rej) {
+      var t = idb.transaction(store, mode), out = fn(t.objectStore(store));
+      t.oncomplete = function () { res(out && out.result); };
+      t.onerror = t.onabort = function () { rej(t.error); };
+    });
+  }
+  var ready = (async function () {
+    idb = await openDb();
+    (await tx('docs', 'readonly', function (s) { return s.getAll(); })).forEach(function (r) { docs.set(r.path, r.data); });
+    (await tx('blobs', 'readonly', function (s) { return s.getAll(); })).forEach(function (r) { blobs.set(r.id, { blob: r.blob, url: URL.createObjectURL(r.blob) }); });
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* optional */ }
+  })();
+  function colOf(path) { return path.split('/').slice(0, -1).join('/'); }
+  function clone(v) { return JSON.parse(JSON.stringify(v)); }
+  function snapCol(col) {
+    var out = [], depth = col.split('/').length + 1;
+    docs.forEach(function (v, k) { var p = k.split('/'); if (p.length === depth && k.indexOf(col + '/') === 0) out.push({ id: p[p.length - 1], data: function () { return clone(v); } }); });
+    return { docs: out, empty: !out.length, metadata: { fromCache: false } };
+  }
+  function snapDoc(path) { var v = docs.get(path); return { exists: v !== undefined, data: function () { return v === undefined ? undefined : clone(v); }, metadata: { fromCache: false } }; }
+  function fire(l) { l.cb(l.doc ? snapDoc(l.path) : snapCol(l.path)); }
+  function notify(path) { if (muted) return; listeners.forEach(function (l) { if (l.doc ? l.path === path : colOf(path) === l.path) fire(l); }); }
+  function put(path, data) {
+    var copy = clone(data); docs.set(path, copy);
+    return tx('docs', 'readwrite', function (s) { return s.put({ path: path, data: copy }); }).then(function () { notify(path); });
+  }
+  function del(path) { docs.delete(path); return tx('docs', 'readwrite', function (s) { return s.delete(path); }).then(function () { notify(path); }); }
+  function rid(n) { var a = new Uint8Array(n); crypto.getRandomValues(a); return Array.from(a, function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); }
+  function listen(path, isDoc, cb) {
+    var l = { path: path, doc: isDoc, cb: cb }; listeners.push(l);
+    setTimeout(function () { fire(l); }, 0);
+    return function () { listeners = listeners.filter(function (x) { return x !== l; }); };
+  }
+  var dbApi = {
+    collection: function (name) {
+      return {
+        onSnapshot: function (cb) { return listen(name, false, cb); },
+        add: function (data) { var id = rid(10); return put(name + '/' + id, data).then(function () { return { id: id }; }); },
+        doc: function (id) { return { set: function (d) { return put(name + '/' + id, d); }, delete: function () { return del(name + '/' + id); } }; }
+      };
+    },
+    doc: function (path) { return { onSnapshot: function (cb) { return listen(path, true, cb); }, set: function (d) { return put(path, d); } }; }
+  };
+  function putBlob(id, blob) {
+    var old = blobs.get(id); if (old) URL.revokeObjectURL(old.url);
+    return tx('blobs', 'readwrite', function (s) { return s.put({ id: id, blob: blob, type: blob.type }); }).then(function () { blobs.set(id, { blob: blob, url: URL.createObjectURL(blob) }); return blobs.get(id); });
+  }
+  var assetsApi = {
+    upload: function (blob) { var id = rid(16); return putBlob(id, blob).then(function (b) { return { id: id, url: b.url, sizeBytes: blob.size, contentType: blob.type }; }); },
+    delete: function (id) { var b = blobs.get(id); if (b) URL.revokeObjectURL(b.url); blobs.delete(id); return tx('blobs', 'readwrite', function (s) { return s.delete(id); }); }
+  };
+  window.__assetSrc = function (id) { var b = blobs.get(id); return b ? b.url : ''; };
+  var dlApi = {
+    save: function (o) {
+      var b = o.data instanceof Blob ? o.data : new Blob([o.data], { type: 'text/csv;charset=utf-8' });
+      var u = URL.createObjectURL(b), a = document.createElement('a');
+      a.href = u; a.download = o.filename; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(u); }, 4000);
+      return Promise.resolve({ status: 'saved' });
+    }
+  };
+  function asDataUrl(blob) { return new Promise(function (res, rej) { var r = new FileReader(); r.onload = function () { res(r.result); }; r.onerror = rej; r.readAsDataURL(blob); }); }
+  function say(msg) { window.dispatchEvent(new CustomEvent('diario-toast', { detail: msg })); }
+  window.__backup = {
+    save: async function () {
+      await ready;
+      var out = { app: 'diario-de-voos', version: 1, exported: new Date().toISOString(), docs: [], blobs: [] };
+      docs.forEach(function (v, k) { out.docs.push({ path: k, data: v }); });
+      for (var e of blobs) out.blobs.push({ id: e[0], data: await asDataUrl(e[1].blob) });
+      dlApi.save({ filename: 'diario-de-voos-copia-' + new Date().toISOString().slice(0, 10) + '.json', data: new Blob([JSON.stringify(out)], { type: 'application/json' }) });
+      say('Cópia de segurança guardada');
+    },
+    restore: async function (file) {
+      var obj; try { obj = JSON.parse(await file.text()); } catch (e) { obj = null; }
+      if (!obj || obj.app !== 'diario-de-voos' || !Array.isArray(obj.docs)) { say('Esse ficheiro não é uma cópia do Diário de Voos.'); return; }
+      await ready; muted = true;
+      try {
+        for (var b of (obj.blobs || [])) await putBlob(b.id, await (await fetch(b.data)).blob());
+        for (var d of obj.docs) await put(d.path, d.data);
+      } finally { muted = false; listeners.forEach(fire); }
+      var n = obj.docs.filter(function (d) { return d.path.indexOf('flights/') === 0; }).length;
+      say(n + (n === 1 ? ' voo restaurado' : ' voos restaurados'));
+    }
+  };
+  window.claude = {
+    use: function (name) {
+      return ready.then(function () { return name === 'db' ? dbApi : name === 'assets' ? assetsApi : name === 'downloads' ? dlApi : null; }).catch(function () { return null; });
+    }
+  };
+  document.addEventListener('DOMContentLoaded', function () {
+    var f = document.getElementById('restore-file');
+    if (f) f.addEventListener('change', function () { var file = f.files && f.files[0]; f.value = ''; if (file) window.__backup.restore(file); });
+  });
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () { /* offline cache is optional */ }); });
+})();
+</script>
+<script>
+(function () {
+  'use strict';
+
+  /* ---------- reference data ---------- */
+  var AP_RAW = [
+    'OPO|Porto|Portugal|41.2481|-8.6814','LIS|Lisboa|Portugal|38.7742|-9.1342','FAO|Faro|Portugal|37.0144|-7.9659','FNC|Funchal|Portugal|32.6979|-16.7745',
+    'PDL|Ponta Delgada|Portugal|37.7412|-25.6979','TER|Ilha Terceira|Portugal|38.7618|-27.0908','PXO|Porto Santo|Portugal|33.0734|-16.35','HOR|Horta|Portugal|38.5199|-28.7159',
+    'MAD|Madrid|Espanha|40.4936|-3.5668','BCN|Barcelona|Espanha|41.2974|2.0833','AGP|Málaga|Espanha|36.6749|-4.4991','PMI|Maiorca|Espanha|39.5517|2.7388',
+    'SVQ|Sevilha|Espanha|37.418|-5.8931','VLC|Valência|Espanha|39.4893|-0.4816','BIO|Bilbau|Espanha|43.3011|-2.9106','SCQ|Santiago de Compostela|Espanha|42.8963|-8.4151',
+    'VGO|Vigo|Espanha|42.2318|-8.6268','LPA|Gran Canaria|Espanha|27.9319|-15.3866','TFS|Tenerife|Espanha|28.0445|-16.5725','ACE|Lanzarote|Espanha|28.9455|-13.6052',
+    'IBZ|Ibiza|Espanha|38.8729|1.3731','ALC|Alicante|Espanha|38.2822|-0.5582',
+    'CDG|Paris|França|49.0097|2.5479','ORY|Paris|França|48.7233|2.3794','NCE|Nice|França|43.6584|7.2159','LYS|Lyon|França|45.7256|5.0811','MRS|Marselha|França|43.4393|5.2214',
+    'TLS|Toulouse|França|43.6291|1.3638','BOD|Bordéus|França|44.8283|-0.7156','NTE|Nantes|França|47.1532|-1.6107',
+    'LHR|Londres|Reino Unido|51.47|-0.4543','LGW|Londres|Reino Unido|51.1537|-0.1821','STN|Londres|Reino Unido|51.886|0.2389','LTN|Londres|Reino Unido|51.8747|-0.3683',
+    'MAN|Manchester|Reino Unido|53.3537|-2.275','EDI|Edimburgo|Reino Unido|55.95|-3.3725','BHX|Birmingham|Reino Unido|52.4539|-1.748','BRS|Bristol|Reino Unido|51.3827|-2.7191','GLA|Glasgow|Reino Unido|55.8719|-4.4331',
+    'DUB|Dublin|Irlanda|53.4213|-6.2701',
+    'FRA|Frankfurt|Alemanha|50.0379|8.5622','MUC|Munique|Alemanha|48.3538|11.7861','BER|Berlim|Alemanha|52.3667|13.5033','DUS|Düsseldorf|Alemanha|51.2895|6.7668',
+    'HAM|Hamburgo|Alemanha|53.6304|9.9882','STR|Estugarda|Alemanha|48.6899|9.222','CGN|Colónia|Alemanha|50.8659|7.1427',
+    'FCO|Roma|Itália|41.8003|12.2389','MXP|Milão|Itália|45.6306|8.7281','VCE|Veneza|Itália|45.5053|12.3519','NAP|Nápoles|Itália|40.886|14.2908','BLQ|Bolonha|Itália|44.5354|11.2887',
+    'FLR|Florença|Itália|43.81|11.2051','CTA|Catânia|Itália|37.4668|15.0664',
+    'AMS|Amesterdão|Países Baixos|52.3105|4.7683','BRU|Bruxelas|Bélgica|50.901|4.4844','CRL|Charleroi|Bélgica|50.4592|4.4538',
+    'ZRH|Zurique|Suíça|47.4647|8.5492','GVA|Genebra|Suíça|46.2381|6.109','VIE|Viena|Áustria|48.1103|16.5697','CPH|Copenhaga|Dinamarca|55.618|12.6508',
+    'ARN|Estocolmo|Suécia|59.6519|17.9186','OSL|Oslo|Noruega|60.1976|11.1004','HEL|Helsínquia|Finlândia|60.3172|24.9633','KEF|Reiquiavique|Islândia|63.985|-22.6056',
+    'WAW|Varsóvia|Polónia|52.1657|20.9671','KRK|Cracóvia|Polónia|50.0777|19.7848','PRG|Praga|Chéquia|50.1008|14.26','BUD|Budapeste|Hungria|47.4369|19.2556',
+    'ATH|Atenas|Grécia|37.9364|23.9445','HER|Heraclião|Grécia|35.3397|25.1803','IST|Istambul|Turquia|41.2753|28.7519','SAW|Istambul|Turquia|40.8986|29.3092',
+    'ZAG|Zagreb|Croácia|45.7429|16.0688','SPU|Split|Croácia|43.5389|16.298','DBV|Dubrovnik|Croácia|42.5614|18.2682','MLA|Malta|Malta|35.8575|14.4775','LCA|Larnaca|Chipre|34.8751|33.6249',
+    'OTP|Bucareste|Roménia|44.5711|26.085','SOF|Sófia|Bulgária|42.6952|23.4062','LUX|Luxemburgo|Luxemburgo|49.6233|6.2044','RIX|Riga|Letónia|56.9236|23.9711',
+    'TLL|Tallinn|Estónia|59.4133|24.8328','VNO|Vílnius|Lituânia|54.6341|25.2858','BEG|Belgrado|Sérvia|44.8184|20.3091','LJU|Liubliana|Eslovénia|46.2237|14.4576','BTS|Bratislava|Eslováquia|48.1702|17.2127',
+    'TLV|Telavive|Israel|32.0114|34.8867','AMM|Amã|Jordânia|31.7226|35.9932','CMN|Casablanca|Marrocos|33.3675|-7.5899','RAK|Marraquexe|Marrocos|31.6069|-8.0363','CAI|Cairo|Egito|30.1219|31.4056',
+    'DXB|Dubai|Emirados Árabes Unidos|25.2532|55.3657','AUH|Abu Dhabi|Emirados Árabes Unidos|24.433|54.6511','DOH|Doha|Catar|25.2731|51.6081',
+    'SID|Sal|Cabo Verde|16.7414|-22.9494','RAI|Praia|Cabo Verde|14.9245|-23.4935','LAD|Luanda|Angola|-8.8584|13.2312','MPM|Maputo|Moçambique|-25.9208|32.5726',
+    'GRU|São Paulo|Brasil|-23.4356|-46.4731','GIG|Rio de Janeiro|Brasil|-22.81|-43.2506','SSA|Salvador|Brasil|-12.9086|-38.3225','REC|Recife|Brasil|-8.1265|-34.9236',
+    'BSB|Brasília|Brasil|-15.8697|-47.9208','FOR|Fortaleza|Brasil|-3.7763|-38.5326',
+    'JFK|Nova Iorque|EUA|40.6413|-73.7781','EWR|Nova Iorque|EUA|40.6895|-74.1745','BOS|Boston|EUA|42.3656|-71.0096','MIA|Miami|EUA|25.7959|-80.287','ORD|Chicago|EUA|41.9742|-87.9073',
+    'LAX|Los Angeles|EUA|33.9416|-118.4085','SFO|São Francisco|EUA|37.6213|-122.379','IAD|Washington|EUA|38.9531|-77.4565','ATL|Atlanta|EUA|33.6407|-84.4277','DFW|Dallas|EUA|32.8998|-97.0403',
+    'IAH|Houston|EUA|29.9902|-95.3368','SEA|Seattle|EUA|47.4502|-122.3088','LAS|Las Vegas|EUA|36.084|-115.1537','MCO|Orlando|EUA|28.4312|-81.3081','PHL|Filadélfia|EUA|39.8744|-75.2424',
+    'DEN|Denver|EUA|39.8561|-104.6737','DTW|Detroit|EUA|42.2162|-83.3554','PVD|Providence|EUA|41.726|-71.4282','BWI|Baltimore|EUA|39.1774|-76.6684','CLT|Charlotte|EUA|35.214|-80.9431','SAN|San Diego|EUA|32.7338|-117.1933',
+    'YYZ|Toronto|Canadá|43.6777|-79.6248','YUL|Montreal|Canadá|45.4706|-73.7408','YVR|Vancouver|Canadá|49.1967|-123.1815','MEX|Cidade do México|México|19.4361|-99.0719','CUN|Cancún|México|21.0365|-86.8771','PUJ|Punta Cana|República Dominicana|18.5674|-68.3634',
+    'DEL|Deli|Índia|28.5562|77.1','BOM|Bombaim|Índia|19.0896|72.8656','BKK|Banguecoque|Tailândia|13.69|100.7501','SIN|Singapura|Singapura|1.3644|103.9915','HKG|Hong Kong|Hong Kong|22.308|113.9185',
+    'NRT|Tóquio|Japão|35.772|140.3929','HND|Tóquio|Japão|35.5494|139.7798','ICN|Seul|Coreia do Sul|37.4602|126.4407','PEK|Pequim|China|40.0799|116.588','PVG|Xangai|China|31.1443|121.8083','SYD|Sydney|Austrália|-33.9399|151.1753'
+  ];
+  var AP = {}; var CITY_TO_CODE = {};
+  AP_RAW.forEach(function (l) {
+    var p = l.split('|');
+    AP[p[0]] = { city: p[1], country: p[2], lat: +p[3], lon: +p[4] };
+    var k = norm(p[1]); if (!CITY_TO_CODE[k]) CITY_TO_CODE[k] = p[0];
+  });
+  var AP_TXT = `
+TFN|Tenerife Norte|Espanha|28.4827|-16.3415
+FUE|Fuerteventura|Espanha|28.4527|-13.8638
+SPC|La Palma|Espanha|28.6265|-17.7556
+MAH|Menorca|Espanha|39.8626|4.2186
+GRX|Granada|Espanha|37.1887|-3.7774
+OVD|Astúrias|Espanha|43.5636|-6.0346
+SDR|Santander|Espanha|43.4271|-3.82
+ZAZ|Saragoça|Espanha|41.6662|-1.0415
+LCG|Corunha|Espanha|43.3021|-8.3772
+XRY|Jerez|Espanha|36.7446|-6.0601
+RMU|Múrcia|Espanha|37.803|-1.125
+PNA|Pamplona|Espanha|42.77|-1.6463
+REU|Reus|Espanha|41.1474|1.1672
+GRO|Girona|Espanha|41.901|2.7606
+BSL|Basileia|França|47.59|7.5291
+LIL|Lille|França|50.5619|3.0894
+SXB|Estrasburgo|França|48.5383|7.6282
+MPL|Montpellier|França|43.5762|3.963
+BIQ|Biarritz|França|43.4684|-1.5233
+AJA|Ajaccio|França|41.9236|8.8029
+BES|Brest|França|48.4479|-4.4185
+RNS|Rennes|França|48.0695|-1.7348
+LCY|Londres|Reino Unido|51.5053|0.0553
+LPL|Liverpool|Reino Unido|53.3336|-2.8497
+NCL|Newcastle|Reino Unido|55.0375|-1.6917
+BFS|Belfast|Reino Unido|54.6575|-6.2158
+EMA|East Midlands|Reino Unido|52.8311|-1.328
+LBA|Leeds|Reino Unido|53.8659|-1.6605
+ABZ|Aberdeen|Reino Unido|57.2019|-2.1978
+SOU|Southampton|Reino Unido|50.9503|-1.3568
+CWL|Cardiff|Reino Unido|51.3967|-3.3433
+JER|Jersey|Jersey|49.2079|-2.1955
+ORK|Cork|Irlanda|51.8413|-8.4911
+SNN|Shannon|Irlanda|52.702|-8.9248
+HAJ|Hanôver|Alemanha|52.4611|9.6851
+NUE|Nuremberga|Alemanha|49.4987|11.0669
+LEJ|Leipzig|Alemanha|51.4324|12.2416
+DRS|Dresden|Alemanha|51.1328|13.7672
+BRE|Bremen|Alemanha|53.0475|8.7867
+DTM|Dortmund|Alemanha|51.5183|7.6122
+FMM|Memmingen|Alemanha|47.9888|10.2395
+HHN|Hahn|Alemanha|49.9487|7.2639
+NRN|Weeze|Alemanha|51.6021|6.1422
+PSA|Pisa|Itália|43.6839|10.3927
+TRN|Turim|Itália|45.2008|7.6496
+BGY|Bérgamo|Itália|45.6739|9.7042
+BRI|Bari|Itália|41.1389|16.7606
+PMO|Palermo|Itália|38.176|13.091
+CAG|Cagliari|Itália|39.2515|9.0543
+OLB|Olbia|Itália|40.8987|9.5176
+VRN|Verona|Itália|45.3957|10.8885
+TSF|Treviso|Itália|45.6484|12.1944
+GOA|Génova|Itália|44.4133|8.8375
+BDS|Brindisi|Itália|40.6576|17.947
+TRS|Trieste|Itália|45.8275|13.4722
+AHO|Alghero|Itália|40.6321|8.2908
+CIA|Roma|Itália|41.7994|12.5949
+SUF|Lamezia Terme|Itália|38.9054|16.2423
+EIN|Eindhoven|Países Baixos|51.4501|5.3745
+RTM|Roterdão|Países Baixos|51.9569|4.4372
+LGG|Liège|Bélgica|50.6374|5.4432
+ANR|Antuérpia|Bélgica|51.1894|4.4603
+BRN|Berna|Suíça|46.9141|7.4971
+LUG|Lugano|Suíça|46.0043|8.9106
+SZG|Salzburgo|Áustria|47.7933|13.0043
+INN|Innsbruck|Áustria|47.26|11.344
+GRZ|Graz|Áustria|46.9911|15.4396
+BLL|Billund|Dinamarca|55.7403|9.1518
+AAL|Aalborg|Dinamarca|57.0928|9.8492
+GOT|Gotemburgo|Suécia|57.6628|12.2798
+MMX|Malmö|Suécia|55.5363|13.3762
+NYO|Estocolmo|Suécia|58.7886|16.9122
+BMA|Estocolmo|Suécia|59.3544|17.9417
+BGO|Bergen|Noruega|60.2934|5.2181
+TRD|Trondheim|Noruega|63.4578|10.924
+SVG|Stavanger|Noruega|58.8767|5.6378
+GDN|Gdansk|Polónia|54.3776|18.4662
+WRO|Breslávia|Polónia|51.1027|16.8858
+POZ|Poznań|Polónia|52.421|16.8263
+KTW|Katowice|Polónia|50.4743|19.08
+BRQ|Brno|Chéquia|49.1513|16.6944
+SKG|Salónica|Grécia|40.5197|22.9709
+CFU|Corfu|Grécia|39.6019|19.9117
+RHO|Rodes|Grécia|36.4054|28.0862
+JMK|Míconos|Grécia|37.4351|25.3481
+JTR|Santorini|Grécia|36.3992|25.4793
+CHQ|Chania|Grécia|35.5317|24.1497
+KGS|Kos|Grécia|36.7933|27.0917
+ZTH|Zacinto|Grécia|37.7509|20.8843
+AYT|Antália|Turquia|36.8987|30.8005
+ADB|Esmirna|Turquia|38.2924|27.157
+ESB|Ancara|Turquia|40.1281|32.9951
+DLM|Dalaman|Turquia|36.7131|28.7925
+BJV|Bodrum|Turquia|37.2506|27.6643
+PUY|Pula|Croácia|44.8935|13.9222
+ZAD|Zadar|Croácia|44.1083|15.3467
+TGD|Podgorica|Montenegro|42.3594|19.2519
+TIV|Tivat|Montenegro|42.4047|18.7233
+TIA|Tirana|Albânia|41.4147|19.7206
+SKP|Skopje|Macedónia do Norte|41.9616|21.6214
+SJJ|Saraievo|Bósnia e Herzegovina|43.8246|18.3315
+TBS|Tbilisi|Geórgia|41.6692|44.9547
+EVN|Erevan|Arménia|40.1473|44.3959
+GYD|Baku|Azerbaijão|40.4675|50.0467
+PFO|Pafos|Chipre|34.718|32.4857
+GIB|Gibraltar|Gibraltar|36.1512|-5.3466
+RUH|Riade|Arábia Saudita|24.9576|46.6988
+JED|Jidá|Arábia Saudita|21.6796|39.1565
+KWI|Kuwait|Kuwait|29.2266|47.9689
+BAH|Manama|Bahrein|26.2708|50.6336
+MCT|Mascate|Omã|23.5933|58.2844
+SHJ|Xarja|Emirados Árabes Unidos|25.3286|55.5172
+BEY|Beirute|Líbano|33.8209|35.4884
+SSH|Sharm el-Sheikh|Egito|27.9773|34.395
+HRG|Hurghada|Egito|27.1783|33.7994
+TUN|Tunes|Tunísia|36.851|10.2272
+ALG|Argel|Argélia|36.691|3.2154
+TNG|Tânger|Marrocos|35.7269|-5.9169
+AGA|Agadir|Marrocos|30.325|-9.4131
+FEZ|Fez|Marrocos|33.9273|-4.9779
+NBO|Nairobi|Quénia|-1.3192|36.9275
+ADD|Adis Abeba|Etiópia|8.9779|38.7993
+JNB|Joanesburgo|África do Sul|-26.1392|28.246
+CPT|Cidade do Cabo|África do Sul|-33.9715|18.6021
+LOS|Lagos|Nigéria|6.5774|3.3212
+ACC|Acra|Gana|5.6052|-0.1668
+DSS|Dacar|Senegal|14.67|-17.0733
+BVC|Boa Vista|Cabo Verde|16.1365|-22.8889
+VXE|São Vicente|Cabo Verde|16.8332|-25.0553
+OXB|Bissau|Guiné-Bissau|11.8948|-15.6537
+TMS|São Tomé|São Tomé e Príncipe|0.3782|6.7122
+ZNZ|Zanzibar|Tanzânia|-6.222|39.2249
+MRU|Maurícia|Maurícia|-20.4302|57.6836
+WDH|Windhoek|Namíbia|-22.4799|17.4709
+LUN|Lusaca|Zâmbia|-15.3308|28.4526
+LGA|Nova Iorque|EUA|40.7769|-73.874
+DCA|Washington|EUA|38.8521|-77.0377
+MDW|Chicago|EUA|41.786|-87.7524
+MSP|Minneapolis|EUA|44.882|-93.2218
+SLC|Salt Lake City|EUA|40.7899|-111.9791
+PHX|Phoenix|EUA|33.4342|-112.0116
+PDX|Portland|EUA|45.5887|-122.5975
+TPA|Tampa|EUA|27.9755|-82.5332
+FLL|Fort Lauderdale|EUA|26.0726|-80.1527
+HNL|Honolulu|EUA|21.3187|-157.9224
+MSY|Nova Orleães|EUA|29.9934|-90.258
+BNA|Nashville|EUA|36.1245|-86.6782
+AUS|Austin|EUA|30.1975|-97.6664
+STL|St. Louis|EUA|38.7487|-90.37
+CLE|Cleveland|EUA|41.4117|-81.8498
+PIT|Pittsburgh|EUA|40.4915|-80.2329
+CVG|Cincinnati|EUA|39.0488|-84.6678
+IND|Indianápolis|EUA|39.7173|-86.2944
+MCI|Kansas City|EUA|39.2976|-94.7139
+RDU|Raleigh|EUA|35.8776|-78.7875
+SJC|San José|EUA|37.3626|-121.929
+OAK|Oakland|EUA|37.7213|-122.2208
+SMF|Sacramento|EUA|38.6954|-121.5908
+SNA|Santa Ana|EUA|33.6757|-117.8683
+ANC|Anchorage|EUA|61.1743|-149.9983
+BDL|Hartford|EUA|41.9389|-72.6832
+BUF|Buffalo|EUA|42.9405|-78.7322
+HOU|Houston|EUA|29.6454|-95.2789
+DAL|Dallas|EUA|32.8471|-96.8518
+PBI|West Palm Beach|EUA|26.6832|-80.0956
+JAX|Jacksonville|EUA|30.4941|-81.6879
+SJU|San Juan|Porto Rico|18.4394|-66.0018
+YYC|Calgary|Canadá|51.1139|-114.0203
+YEG|Edmonton|Canadá|53.3097|-113.5797
+YOW|Ottawa|Canadá|45.3225|-75.6692
+YHZ|Halifax|Canadá|44.8808|-63.5086
+YWG|Winnipeg|Canadá|49.91|-97.2399
+YQB|Quebec|Canadá|46.7911|-71.3933
+YYT|St. John's|Canadá|47.6186|-52.7519
+GDL|Guadalajara|México|20.5218|-103.3111
+MTY|Monterrey|México|25.7785|-100.1069
+SJD|Los Cabos|México|23.1518|-109.7211
+PVR|Puerto Vallarta|México|20.6801|-105.2542
+HAV|Havana|Cuba|22.9892|-82.4091
+NAS|Nassau|Bahamas|25.039|-77.4662
+MBJ|Montego Bay|Jamaica|18.5037|-77.9134
+BGI|Bridgetown|Barbados|13.0746|-59.4925
+SXM|São Martinho|São Martinho|18.041|-63.1089
+AUA|Aruba|Aruba|12.5014|-70.0152
+CUR|Curaçau|Curaçau|12.1889|-68.9598
+POS|Port of Spain|Trinidad e Tobago|10.5954|-61.3372
+PTY|Cidade do Panamá|Panamá|9.0714|-79.3835
+SJO|San José|Costa Rica|9.9939|-84.2088
+SAL|San Salvador|El Salvador|13.4409|-89.0557
+GUA|Cidade da Guatemala|Guatemala|14.5833|-90.5275
+SDQ|Santo Domingo|República Dominicana|18.4297|-69.6689
+EZE|Buenos Aires|Argentina|-34.8222|-58.5358
+AEP|Buenos Aires|Argentina|-34.5592|-58.4156
+SCL|Santiago|Chile|-33.393|-70.7858
+LIM|Lima|Peru|-12.0219|-77.1143
+CUZ|Cusco|Peru|-13.5357|-71.9388
+BOG|Bogotá|Colômbia|4.7016|-74.1469
+MDE|Medellín|Colômbia|6.1645|-75.4231
+UIO|Quito|Equador|-0.1292|-78.3575
+CCS|Caracas|Venezuela|10.6012|-66.9913
+MVD|Montevideu|Uruguai|-34.8384|-56.0308
+ASU|Assunção|Paraguai|-25.2397|-57.5191
+LPB|La Paz|Bolívia|-16.5133|-68.1923
+VCP|Campinas|Brasil|-23.0074|-47.1345
+CGH|São Paulo|Brasil|-23.6261|-46.6564
+CNF|Belo Horizonte|Brasil|-19.6244|-43.9719
+POA|Porto Alegre|Brasil|-29.9944|-51.1714
+CWB|Curitiba|Brasil|-25.5285|-49.1758
+FLN|Florianópolis|Brasil|-27.6703|-48.5525
+NAT|Natal|Brasil|-5.9114|-35.2477
+MAO|Manaus|Brasil|-3.0386|-60.0497
+BEL|Belém|Brasil|-1.3793|-48.4763
+SDU|Rio de Janeiro|Brasil|-22.9105|-43.1631
+MCZ|Maceió|Brasil|-9.5108|-35.7917
+HKT|Phuket|Tailândia|8.1132|98.3169
+CNX|Chiang Mai|Tailândia|18.7668|98.9626
+DMK|Banguecoque|Tailândia|13.9126|100.607
+KUL|Kuala Lumpur|Malásia|2.7456|101.7099
+CGK|Jacarta|Indonésia|-6.1256|106.6559
+DPS|Bali|Indonésia|-8.7482|115.1672
+MNL|Manila|Filipinas|14.5086|121.0194
+SGN|Ho Chi Minh|Vietname|10.8188|106.652
+HAN|Hanói|Vietname|21.2212|105.807
+TPE|Taipé|Taiwan|25.0777|121.2328
+KIX|Osaca|Japão|34.4347|135.244
+NGO|Nagoia|Japão|34.8584|136.8054
+CTS|Sapporo|Japão|42.7752|141.6923
+FUK|Fukuoka|Japão|33.5859|130.4507
+PUS|Busan|Coreia do Sul|35.1795|128.9382
+CJU|Jeju|Coreia do Sul|33.5113|126.493
+CAN|Cantão|China|23.3924|113.2988
+SZX|Shenzhen|China|22.6393|113.8107
+CTU|Chengdu|China|30.5785|103.9471
+MFM|Macau|Macau|22.1496|113.5916
+BLR|Bangalore|Índia|13.1986|77.7066
+MAA|Chennai|Índia|12.99|80.1693
+CCU|Calcutá|Índia|22.6547|88.4467
+HYD|Hiderabade|Índia|17.2403|78.4294
+GOI|Goa|Índia|15.3808|73.8314
+CMB|Colombo|Sri Lanca|7.1808|79.8841
+MLE|Malé|Maldivas|4.1918|73.529
+KTM|Katmandu|Nepal|27.6966|85.3591
+DAC|Daca|Bangladeche|23.8433|90.3978
+ISB|Islamabade|Paquistão|33.5605|72.8495
+KHI|Carachi|Paquistão|24.9065|67.1608
+TAS|Tasquente|Uzbequistão|41.2579|69.2812
+ALA|Almati|Cazaquistão|43.3521|77.0405
+ULN|Ulan Bator|Mongólia|47.8431|106.7667
+MEL|Melbourne|Austrália|-37.669|144.841
+BNE|Brisbane|Austrália|-27.3842|153.1175
+PER|Perth|Austrália|-31.9403|115.9669
+ADL|Adelaide|Austrália|-34.945|138.5306
+CNS|Cairns|Austrália|-16.8858|145.7552
+AKL|Auckland|Nova Zelândia|-37.0082|174.7917
+NAN|Nadi|Fiji|-17.7554|177.4434
+PPT|Papeete|Polinésia Francesa|-17.5537|-149.6071
+`;
+  AP_TXT.trim().split('\n').forEach(function (l) {
+    var p = l.trim().split('|');
+    if (p.length < 5 || AP[p[0]]) return;
+    AP[p[0]] = { city: p[1], country: p[2], lat: +p[3], lon: +p[4] };
+    var k = norm(p[1]); if (!CITY_TO_CODE[k]) CITY_TO_CODE[k] = p[0];
+  });
+
+  /* time zones: one default per country, exceptions by airport */
+  var COUNTRY_TZ = {
+    'Portugal': 'Europe/Lisbon', 'Espanha': 'Europe/Madrid', 'França': 'Europe/Paris', 'Reino Unido': 'Europe/London', 'Jersey': 'Europe/London', 'Irlanda': 'Europe/Dublin',
+    'Alemanha': 'Europe/Berlin', 'Itália': 'Europe/Rome', 'Países Baixos': 'Europe/Amsterdam', 'Bélgica': 'Europe/Brussels', 'Suíça': 'Europe/Zurich', 'Áustria': 'Europe/Vienna',
+    'Dinamarca': 'Europe/Copenhagen', 'Suécia': 'Europe/Stockholm', 'Noruega': 'Europe/Oslo', 'Finlândia': 'Europe/Helsinki', 'Islândia': 'Atlantic/Reykjavik', 'Polónia': 'Europe/Warsaw',
+    'Chéquia': 'Europe/Prague', 'Hungria': 'Europe/Budapest', 'Grécia': 'Europe/Athens', 'Turquia': 'Europe/Istanbul', 'Croácia': 'Europe/Zagreb', 'Malta': 'Europe/Malta', 'Chipre': 'Asia/Nicosia',
+    'Roménia': 'Europe/Bucharest', 'Bulgária': 'Europe/Sofia', 'Luxemburgo': 'Europe/Luxembourg', 'Letónia': 'Europe/Riga', 'Estónia': 'Europe/Tallinn', 'Lituânia': 'Europe/Vilnius',
+    'Sérvia': 'Europe/Belgrade', 'Eslovénia': 'Europe/Ljubljana', 'Eslováquia': 'Europe/Bratislava', 'Montenegro': 'Europe/Podgorica', 'Albânia': 'Europe/Tirane',
+    'Macedónia do Norte': 'Europe/Skopje', 'Bósnia e Herzegovina': 'Europe/Sarajevo', 'Geórgia': 'Asia/Tbilisi', 'Arménia': 'Asia/Yerevan', 'Azerbaijão': 'Asia/Baku', 'Gibraltar': 'Europe/Gibraltar',
+    'Israel': 'Asia/Jerusalem', 'Jordânia': 'Asia/Amman', 'Líbano': 'Asia/Beirut', 'Arábia Saudita': 'Asia/Riyadh', 'Kuwait': 'Asia/Kuwait', 'Bahrein': 'Asia/Bahrain', 'Omã': 'Asia/Muscat',
+    'Emirados Árabes Unidos': 'Asia/Dubai', 'Catar': 'Asia/Qatar', 'Egito': 'Africa/Cairo', 'Marrocos': 'Africa/Casablanca', 'Tunísia': 'Africa/Tunis', 'Argélia': 'Africa/Algiers',
+    'Quénia': 'Africa/Nairobi', 'Etiópia': 'Africa/Addis_Ababa', 'África do Sul': 'Africa/Johannesburg', 'Nigéria': 'Africa/Lagos', 'Gana': 'Africa/Accra', 'Senegal': 'Africa/Dakar',
+    'Cabo Verde': 'Atlantic/Cape_Verde', 'Guiné-Bissau': 'Africa/Bissau', 'São Tomé e Príncipe': 'Africa/Sao_Tome', 'Angola': 'Africa/Luanda', 'Moçambique': 'Africa/Maputo',
+    'Tanzânia': 'Africa/Dar_es_Salaam', 'Maurícia': 'Indian/Mauritius', 'Namíbia': 'Africa/Windhoek', 'Zâmbia': 'Africa/Lusaka',
+    'Brasil': 'America/Sao_Paulo', 'Argentina': 'America/Argentina/Buenos_Aires', 'Chile': 'America/Santiago', 'Peru': 'America/Lima', 'Colômbia': 'America/Bogota', 'Equador': 'America/Guayaquil',
+    'Venezuela': 'America/Caracas', 'Uruguai': 'America/Montevideo', 'Paraguai': 'America/Asuncion', 'Bolívia': 'America/La_Paz', 'México': 'America/Mexico_City', 'Cuba': 'America/Havana',
+    'Bahamas': 'America/Nassau', 'Jamaica': 'America/Jamaica', 'Barbados': 'America/Barbados', 'Aruba': 'America/Aruba', 'Curaçau': 'America/Curacao', 'São Martinho': 'America/Lower_Princes',
+    'Trinidad e Tobago': 'America/Port_of_Spain', 'Panamá': 'America/Panama', 'Costa Rica': 'America/Costa_Rica', 'El Salvador': 'America/El_Salvador', 'Guatemala': 'America/Guatemala',
+    'República Dominicana': 'America/Santo_Domingo', 'Porto Rico': 'America/Puerto_Rico', 'EUA': 'America/New_York', 'Canadá': 'America/Toronto',
+    'Índia': 'Asia/Kolkata', 'Tailândia': 'Asia/Bangkok', 'Singapura': 'Asia/Singapore', 'Malásia': 'Asia/Kuala_Lumpur', 'Indonésia': 'Asia/Jakarta', 'Filipinas': 'Asia/Manila',
+    'Vietname': 'Asia/Ho_Chi_Minh', 'Taiwan': 'Asia/Taipei', 'Japão': 'Asia/Tokyo', 'Coreia do Sul': 'Asia/Seoul', 'China': 'Asia/Shanghai', 'Hong Kong': 'Asia/Hong_Kong', 'Macau': 'Asia/Macau',
+    'Sri Lanca': 'Asia/Colombo', 'Maldivas': 'Indian/Maldives', 'Nepal': 'Asia/Kathmandu', 'Bangladeche': 'Asia/Dhaka', 'Paquistão': 'Asia/Karachi', 'Uzbequistão': 'Asia/Tashkent',
+    'Cazaquistão': 'Asia/Almaty', 'Mongólia': 'Asia/Ulaanbaatar', 'Austrália': 'Australia/Sydney', 'Nova Zelândia': 'Pacific/Auckland', 'Fiji': 'Pacific/Fiji', 'Polinésia Francesa': 'Pacific/Tahiti'
+  };
+  var TZ_OVR = {};
+  function tzSet(tz, codes) { codes.split(' ').forEach(function (c) { TZ_OVR[c] = tz; }); }
+  tzSet('Atlantic/Azores', 'PDL TER HOR'); tzSet('Atlantic/Canary', 'LPA TFS TFN ACE FUE SPC');
+  tzSet('America/Chicago', 'ORD MDW DFW DAL IAH HOU MSP MSY BNA AUS STL MCI'); tzSet('America/Denver', 'DEN SLC'); tzSet('America/Phoenix', 'PHX');
+  tzSet('America/Los_Angeles', 'LAX SFO SEA LAS SAN PDX SJC OAK SMF SNA'); tzSet('America/Anchorage', 'ANC'); tzSet('Pacific/Honolulu', 'HNL');
+  tzSet('America/Vancouver', 'YVR'); tzSet('America/Edmonton', 'YYC YEG'); tzSet('America/Winnipeg', 'YWG'); tzSet('America/Halifax', 'YHZ'); tzSet('America/St_Johns', 'YYT YQX');
+  tzSet('America/Manaus', 'MAO'); tzSet('America/Cancun', 'CUN'); tzSet('America/Mazatlan', 'SJD'); tzSet('Asia/Makassar', 'DPS');
+  tzSet('Australia/Brisbane', 'BNE CNS'); tzSet('Australia/Perth', 'PER'); tzSet('Australia/Adelaide', 'ADL'); tzSet('America/Guayaquil', 'UIO');
+  function tzOf(code) { var a = AP[code]; return a ? (TZ_OVR[code] || COUNTRY_TZ[a.country] || '') : ''; }
+  var tzFmt = {};
+  function offsetMin(tz, ms) {
+    var f = tzFmt[tz] || (tzFmt[tz] = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+    var p = {}; f.formatToParts(new Date(ms)).forEach(function (x) { p[x.type] = x.value; });
+    var asUtc = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second);
+    return Math.round((asUtc - Math.floor(ms / 1000) * 1000) / 60000);
+  }
+  function localToUtc(iso, hhmm, tz) {
+    var d = iso.split('-'), t = hhmm.split(':');
+    var guess = Date.UTC(+d[0], +d[1] - 1, +d[2], +t[0], +t[1]);
+    var off = offsetMin(tz, guess), utc = guess - off * 60000, off2 = offsetMin(tz, utc);
+    if (off2 !== off) utc = guess - off2 * 60000;
+    return utc;
+  }
+  /* flight time from local departure and arrival times and each airport's time zone */
+  function calcDur(f) {
+    if (!f.date || !f.dep || !f.arr) return null;
+    var a = tzOf(f.from), b = tzOf(f.to); if (!a || !b) return null;
+    try {
+      var d0 = localToUtc(f.date, f.dep, a), base = dateObj(f.date).getTime();
+      for (var k = 0; k < 3; k++) {
+        var dt = new Date(base + k * 864e5), iso = dt.getFullYear() + '-' + pad(dt.getMonth() + 1) + '-' + pad(dt.getDate());
+        var m = (localToUtc(iso, f.arr, b) - d0) / 60000;
+        if (m >= 20) return m <= 1500 ? Math.round(m) : null;
+      }
+    } catch (e) { /* unknown zone */ }
+    return null;
+  }
+  function dur(f) { return f.duration || calcDur(f) || 0; }
+  /* rough CO2 per passenger: kg per km by distance band, higher for premium cabins */
+  function co2(f) {
+    var km = flightKm(f); if (!km) return 0;
+    var r = km < 1500 ? 0.15 : km < 4000 ? 0.12 : 0.11;
+    return km * r * ({ 'Premium Economy': 1.5, 'Executiva': 2.5, 'Primeira': 3.5 }[f.cabin] || 1);
+  }
+  function cap(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
+  function monthOf(f) { return cap(dateObj(f.date).toLocaleDateString('pt-PT', { month: 'long' })); }
+  function dayOf(f) { return cap(dateObj(f.date).toLocaleDateString('pt-PT', { weekday: 'long' })); }
+
+  var AIRLINES = ['TAP Air Portugal','Ryanair','easyJet','Lufthansa','Air France','KLM','Iberia','Vueling','Air Europa','British Airways','Swiss','Brussels Airlines','Austrian','SAS','Finnair','Aer Lingus','Wizz Air','Transavia','Volotea','Binter','Azores Airlines','Turkish Airlines','Emirates','Qatar Airways','Etihad','El Al','Israir','Arkia','Delta','United','American Airlines','JetBlue','Air Canada','Azul','LATAM','Royal Air Maroc','Norwegian','ITA Airways'];
+
+  /* ---------- helpers ---------- */
+  function $(s, r) { return (r || document).querySelector(s); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function norm(s) { return String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+  var nf = new Intl.NumberFormat('pt-PT');
+  var nfCompact = new Intl.NumberFormat('pt-PT', { notation: 'compact', maximumFractionDigits: 1 });
+  function fmtInt(n) { return nf.format(Math.round(n)); }
+  function pad(n) { return String(n).padStart(2, '0'); }
+  function fmtDur(min) { if (!min) return ''; var h = Math.floor(min / 60), m = Math.round(min % 60); return h + 'h' + (m ? ' ' + pad(m) : ''); }
+  function isoDate(y, m, d) {
+    y = +y; m = +m; d = +d;
+    if (!(y > 1950 && y < 2100 && m >= 1 && m <= 12 && d >= 1 && d <= 31)) return '';
+    return y + '-' + pad(m) + '-' + pad(d);
+  }
+  function dateObj(iso) { var p = iso.split('-'); return new Date(+p[0], +p[1] - 1, +p[2], 12); }
+  var MONTHS = { jan: 1, fev: 2, feb: 2, mar: 3, abr: 4, apr: 4, mai: 5, may: 5, jun: 6, jul: 7, ago: 8, aug: 8, set: 9, sep: 9, out: 10, oct: 10, nov: 11, dez: 12, dec: 12 };
+  function parseDate(v) {
+    if (v === '' || v == null) return '';
+    if (typeof v === 'string' && /^\d{5}$/.test(v.trim())) v = +v;
+    if (typeof v === 'number') {
+      if (v > 20000 && v < 80000) return new Date(Date.UTC(1899, 11, 30) + Math.floor(v) * 864e5).toISOString().slice(0, 10);
+      return '';
+    }
+    var s = String(v).trim(), m;
+    m = s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/); if (m) return isoDate(m[1], m[2], m[3]);
+    m = s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})/); if (m) { var y = +m[3]; if (y < 100) y += 2000; return isoDate(y, m[2], m[1]); }
+    m = norm(s).match(/^(\d{1,2}) (?:de )?([a-z]{3,}) (?:de )?(\d{4})/);
+    if (m && MONTHS[m[2].slice(0, 3)]) return isoDate(m[3], MONTHS[m[2].slice(0, 3)], m[1]);
+    return '';
+  }
+  function parseTime(v) {
+    if (v === '' || v == null) return '';
+    if (typeof v === 'number') { var fr = v - Math.floor(v); var mins = Math.round(fr * 1440) % 1440; return pad(Math.floor(mins / 60)) + ':' + pad(mins % 60); }
+    var m = String(v).match(/(\d{1,2})\s*[:h.]\s*(\d{2})/);
+    if (m && +m[1] < 24 && +m[2] < 60) return pad(m[1]) + ':' + m[2];
+    return '';
+  }
+  function parseDur(v) {
+    if (v === '' || v == null) return null;
+    if (typeof v === 'number') { if (v <= 0) return null; if (v < 1) return Math.round(v * 1440); return v <= 24 ? Math.round(v * 60) : Math.round(v); }
+    var s = String(v).trim().toLowerCase(), m;
+    m = s.match(/^(\d+)\s*[:h]\s*(\d{1,2})?\s*(?:m|min)?$/); if (m) return (+m[1]) * 60 + (+m[2] || 0);
+    m = s.match(/^(\d+)\s*(?:min|m)$/); if (m) return +m[1];
+    m = s.match(/^(\d+)$/); if (m) return +m[1] <= 24 ? (+m[1]) * 60 : +m[1];
+    return null;
+  }
+  function distKm(a, b) {
+    var A = AP[a], B = AP[b]; if (!A || !B) return null;
+    var R = 6371, r = Math.PI / 180, dLa = (B.lat - A.lat) * r, dLo = (B.lon - A.lon) * r;
+    var h = Math.sin(dLa / 2) * Math.sin(dLa / 2) + Math.cos(A.lat * r) * Math.cos(B.lat * r) * Math.sin(dLo / 2) * Math.sin(dLo / 2);
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+  function flightKm(f) { return distKm(f.from, f.to); }
+  function parseAirport(v) {
+    var s = String(v == null ? '' : v).trim();
+    if (!s) return { code: '', city: '', country: '' };
+    var code = '', m;
+    if (/^[A-Za-z]{3}$/.test(s) && AP[s.toUpperCase()]) code = s.toUpperCase();
+    if (!code) { var toks = s.match(/\b[A-Z]{3}\b/g) || []; for (var i = 0; i < toks.length; i++) { if (AP[toks[i]]) { code = toks[i]; break; } } if (!code && toks.length) code = toks[0]; }
+    if (!code) { var k = norm(s.replace(/\(.*?\)/g, '')); if (CITY_TO_CODE[k]) code = CITY_TO_CODE[k]; }
+    if (code && AP[code]) return { code: code, city: AP[code].city, country: AP[code].country };
+    if (code) return { code: code, city: '', country: '' };
+    return { code: '', city: s, country: '' };
+  }
+  function splitRoute(v) {
+    var p = String(v == null ? '' : v).split(/\s*(?:→|->|—|–|-|>|\/| para | to )\s*/i);
+    return p.length >= 2 ? [p[0], p[p.length - 1]] : null;
+  }
+  function parseCSV(text) {
+    text = text.replace(/^﻿/, '');
+    var first = text.split(/\r?\n/, 1)[0] || '';
+    var delim = [';', '\t', ','].map(function (d) { return [d, first.split(d).length]; }).sort(function (a, b) { return b[1] - a[1]; })[0][0];
+    var rows = [], row = [], cur = '', q = false;
+    for (var i = 0; i < text.length; i++) {
+      var c = text[i];
+      if (q) { if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
+      else if (c === '"') q = true;
+      else if (c === delim) { row.push(cur); cur = ''; }
+      else if (c === '\n') { row.push(cur); rows.push(row); row = []; cur = ''; }
+      else if (c !== '\r') cur += c;
+    }
+    if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
+    return rows;
+  }
+  function csvCell(v) { var s = String(v == null ? '' : v); return /[";\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
+
+  /* ---------- state ---------- */
+  var db = null, assets = null, dl = null;
+  var flights = [], loaded = false, dbProblem = '';
+  var names = { me: 'Meir', kid: 'Família', mia: 'Mia' };
+  var ui = { tab: 'voos', pax: 'all', year: 'all', q: '', group: 'dest', metric: 'count', all: false };
+  var editing = null, photoState = { blob: null, remove: false, url: '' };
+  var tipEl = $('#tip'), toastTimer = 0;
+
+  var GROUPS = {
+    dest: { label: 'Destino', skipHome: true, key: function (f) { return f.toCity || f.to; } },
+    origin: { label: 'Origem', key: function (f) { return f.fromCity || f.from; } },
+    country: { label: 'País de destino', skipHome: true, key: function (f) { return f.toCountry; } },
+    airline: { label: 'Companhia', key: function (f) { return f.airline; } },
+    route: { label: 'Rota', key: function (f) { return f.from && f.to ? f.from + ' → ' + f.to : ''; } },
+    airport: { label: 'Aeroporto (qualquer)', multi: function (f) { return [f.from, f.to]; } },
+    trip: { label: 'Viagem', key: function (f) { return f.trip; } },
+    month: { label: 'Mês do ano', key: function (f) { return monthOf(f); } },
+    weekday: { label: 'Dia da semana', key: function (f) { return dayOf(f); } },
+    cabin: { label: 'Classe', key: function (f) { return f.cabin; } },
+    purpose: { label: 'Motivo', key: function (f) { return f.purpose; } },
+    aircraft: { label: 'Avião', key: function (f) { return f.aircraft; } }
+  };
+  var METRICS = { count: 'Voos', km: 'Km', min: 'Horas', co2: 'CO₂' };
+
+  /* ---------- data selection ---------- */
+  function paxOf(f) { return Array.isArray(f.pax) && f.pax.length ? f.pax : ['me']; }
+  function sortedFlights(list) {
+    return list.slice().sort(function (a, b) { return (b.date + (b.dep || '')).localeCompare(a.date + (a.dep || '')); });
+  }
+  function byPax() { return flights.filter(function (f) { return ui.pax === 'all' || paxOf(f).indexOf(ui.pax) >= 0; }); }
+  function byPaxYear() { return byPax().filter(function (f) { return ui.year === 'all' || f.date.slice(0, 4) === ui.year; }); }
+  function bySearch(list) {
+    var toks = norm(ui.q).split(' ').filter(Boolean); if (!toks.length) return list;
+    return list.filter(function (f) {
+      var h = norm([f.date, f.flightNo, f.airline, f.from, f.fromCity, f.fromCountry, f.to, f.toCity, f.toCountry, f.cabin, f.purpose, f.aircraft, f.notes, f.trip, monthOf(f), dayOf(f)].join(' '));
+      return toks.every(function (t) { return h.indexOf(t) >= 0; });
+    });
+  }
+
+  /* ---------- render: chrome ---------- */
+  function setStatus(msg) { var s = $('#status'); s.textContent = msg || ''; s.hidden = !msg; }
+  var TABS = ['voos', 'analises', 'mapa', 'resumo'];
+  function renderChrome() {
+    var years = Array.from(new Set(flights.map(function (f) { return f.date.slice(0, 4); }))).sort().reverse();
+    var sub = $('#sub');
+    if (!loaded && !flights.length) sub.textContent = dbProblem ? 'Sem ligação aos dados' : 'A carregar…';
+    else if (!flights.length) sub.textContent = 'Ainda sem voos registados';
+    else sub.textContent = flights.length + (flights.length === 1 ? ' voo' : ' voos') + ' · ' + years[years.length - 1] + (years.length > 1 ? '–' + years[0] : '');
+    var seg = $('#paxseg');
+    seg.innerHTML = [['all', 'Todos'], ['me', names.me], ['kid', names.kid], ['mia', names.mia]].map(function (p) {
+      return '<button type="button" data-pax="' + p[0] + '" aria-pressed="' + (ui.pax === p[0]) + '">' + esc(p[1]) + '</button>';
+    }).join('');
+    var ys = $('#yearsel');
+    ys.innerHTML = '<option value="all">Todos os anos</option>' + years.map(function (y) { return '<option value="' + y + '"' + (ui.year === y ? ' selected' : '') + '>' + y + '</option>'; }).join('');
+    ys.value = years.indexOf(ui.year) >= 0 ? ui.year : 'all'; if (ys.value === 'all') ui.year = 'all';
+    $('#q').hidden = ui.tab !== 'voos';
+    TABS.forEach(function (t) { $('#tab-' + t).setAttribute('aria-selected', ui.tab === t); $('#view-' + t).hidden = ui.tab !== t; });
+    var airlines = Array.from(new Set(AIRLINES.concat(flights.map(function (f) { return f.airline; }).filter(Boolean)))).sort();
+    $('#dl-airlines').innerHTML = airlines.map(function (a) { return '<option value="' + esc(a) + '">'; }).join('');
+    var trips = Array.from(new Set(flights.map(function (f) { return f.trip; }).filter(Boolean))).sort();
+    $('#dl-trips').innerHTML = trips.map(function (a) { return '<option value="' + esc(a) + '">'; }).join('');
+  }
+  function emptyHtml() {
+    if (dbProblem) return '<div class="empty"><h2>Os dados não estão disponíveis</h2><p>' + esc(dbProblem) + '</p></div>';
+    if (!loaded) return '<div class="empty"><p>A carregar os voos…</p></div>';
+    return '<div class="empty"><h2>Ainda sem voos registados</h2><p>Adiciona o primeiro voo ou importa o teu ficheiro Excel ou CSV.</p><div class="actions"><button class="btn primary" data-act="new" type="button">Novo voo</button><button class="btn" data-act="import" type="button">Importar Excel</button></div></div>';
+  }
+
+  /* ---------- render: list ---------- */
+  function paxTags(f) {
+    return paxOf(f).filter(function (p) { return ui.pax === 'all' || (p === 'mia' && ui.pax !== 'mia'); })
+      .map(function (p) { return '<span class="tag' + (p === 'mia' ? ' mia' : '') + '">' + esc(names[p] || p) + '</span>'; }).join('');
+  }
+  function rowHtml(f) {
+    var d = dateObj(f.date), mon = d.toLocaleDateString('pt-PT', { month: 'short' }).replace('.', '');
+    var km = flightKm(f), mins = dur(f);
+    var times = f.dep || f.arr ? '<span class="mono">' + esc(f.dep || '--:--') + '–' + esc(f.arr || '--:--') + '</span>' : '';
+    var meta = [f.flightNo ? '<span class="mono">' + esc(f.flightNo) + '</span>' : '', esc(f.airline || ''), times, mins ? fmtDur(mins) : '', km ? fmtInt(km) + ' km' : '', esc(f.cabin || '')].filter(Boolean).join(' · ');
+    var cities = [f.fromCity, f.toCity].filter(Boolean).join(' → ') + (f.trip ? ' · ' + f.trip : '');
+    var thumb = f.photo ? '<button type="button" class="thumb" data-photo="' + esc(f.id) + '" aria-label="Ver foto"><img loading="lazy" alt="" src="' + esc(window.__assetSrc(f.photo)) + '"></button>' : '';
+    return '<div class="row"><button type="button" class="rowmain" data-edit="' + esc(f.id) + '">' +
+      '<div class="date"><b>' + pad(d.getDate()) + '</b><span>' + esc(mon) + '</span></div>' +
+      '<div><div class="route"><span>' + esc(f.from || '?') + '</span><span class="arrow">→</span><span>' + esc(f.to || '?') + '</span></div>' +
+      (cities ? '<div class="cities">' + esc(cities) + '</div>' : '') + (meta ? '<div class="meta">' + meta + '</div>' : '') + '</div>' +
+      '<div class="pax">' + paxTags(f) + '</div></button>' + thumb + '</div>';
+  }
+  function toolsHtml() {
+    return '<div class="tools"><button class="btn ghost" data-act="import" type="button">Importar Excel ou CSV</button><button class="btn ghost" data-act="export" type="button">Exportar CSV</button><button class="btn ghost" data-act="mia" type="button">Marcar a Mia em voos antigos</button><button class="btn ghost" data-act="backup" type="button">Guardar cópia de segurança</button><button class="btn ghost" data-act="restore" type="button">Restaurar cópia</button><button class="btn ghost" data-act="names" type="button">Nomes dos passageiros</button></div>';
+  }
+  function renderList() {
+    var v = $('#view-voos');
+    if (!flights.length) { v.innerHTML = emptyHtml() + (loaded ? toolsHtml() : ''); return; }
+    var list = sortedFlights(bySearch(byPaxYear()));
+    if (!list.length) { v.innerHTML = '<p class="nores">Nenhum voo corresponde aos filtros.</p>' + toolsHtml(); return; }
+    var out = [], cur = '', count = {};
+    list.forEach(function (f) { var y = f.date.slice(0, 4); count[y] = (count[y] || 0) + 1; });
+    list.forEach(function (f) {
+      var y = f.date.slice(0, 4);
+      if (y !== cur) { cur = y; out.push('<div class="year-head"><b>' + y + '</b><span>' + count[y] + (count[y] === 1 ? ' voo' : ' voos') + '</span></div>'); }
+      out.push(rowHtml(f));
+    });
+    v.innerHTML = out.join('') + toolsHtml();
+  }
+
+  /* ---------- render: analyses ---------- */
+  function metricOf(e) { return e[ui.metric]; }
+  function fmtCo2(kg) { return kg >= 1000 ? (kg / 1000).toLocaleString('pt-PT', { maximumFractionDigits: 1 }) + ' t' : fmtInt(kg) + ' kg'; }
+  function metricText(e, short) {
+    var v = metricOf(e);
+    if (ui.metric === 'count') return short ? String(v) : v + (v === 1 ? ' voo' : ' voos');
+    if (ui.metric === 'km') return short ? nfCompact.format(v) : fmtInt(v) + ' km';
+    if (ui.metric === 'co2') return fmtCo2(v);
+    return short ? Math.round(v / 60) + ' h' : fmtDur(v);
+  }
+  function blank() { return { count: 0, km: 0, min: 0, co2: 0 }; }
+  function addTo(e, f) { e.count++; e.km += flightKm(f) || 0; e.min += dur(f); e.co2 += co2(f); }
+  function topOf(list, keyFn) {
+    var m = {}, best = null;
+    list.forEach(function (f) { var k = keyFn(f); if (k) m[k] = (m[k] || 0) + 1; });
+    Object.keys(m).forEach(function (k) { if (!best || m[k] > best[1]) best = [k, m[k]]; });
+    return best;
+  }
+  function homeOf(list) {
+    var m = {}, best = '', n = 0;
+    list.forEach(function (f) { [f.fromCity || f.from, f.toCity || f.to].forEach(function (c) { if (c) m[c] = (m[c] || 0) + 1; }); });
+    Object.keys(m).forEach(function (k) { if (m[k] > n) { n = m[k]; best = k; } });
+    return best;
+  }
+  function homeCountryOf(home) {
+    var c = '';
+    flights.some(function (f) {
+      if ((f.fromCity || f.from) === home) { c = f.fromCountry; return true; }
+      if ((f.toCity || f.to) === home) { c = f.toCountry; return true; }
+      return false;
+    });
+    return c;
+  }
+  function routeTxt(f) { return (f.from || f.fromCity) + ' → ' + (f.to || f.toCity); }
+  function signed(n) { return (n > 0 ? '+' : n < 0 ? '−' : '') + fmtInt(Math.abs(n)); }
+  function calc(list) {
+    var s = { tot: blank(), noKm: 0, noDur: 0, countries: {}, ports: {}, lines: {}, cities: {}, longest: null, shortest: null };
+    list.forEach(function (f) {
+      addTo(s.tot, f);
+      var km = flightKm(f);
+      if (km == null) s.noKm++;
+      else {
+        if (!s.longest || km > s.longest.km) s.longest = { f: f, km: km };
+        if (!s.shortest || km < s.shortest.km) s.shortest = { f: f, km: km };
+      }
+      if (!dur(f)) s.noDur++;
+      [f.fromCountry, f.toCountry].forEach(function (c) { if (c) s.countries[c] = 1; });
+      [f.from, f.to].forEach(function (c) { if (c) s.ports[c] = 1; });
+      [f.fromCity, f.toCity].forEach(function (c) { if (c) s.cities[c] = 1; });
+      if (f.airline) s.lines[f.airline] = 1;
+    });
+    return s;
+  }
+  function fl(f) { return dateObj(f.date).toLocaleDateString('pt-PT', { day: 'numeric', month: 'short', year: 'numeric' }) + ' · ' + routeTxt(f); }
+  function metricSeg() {
+    return Object.keys(METRICS).map(function (k) { return '<button type="button" data-metric="' + k + '" aria-pressed="' + (ui.metric === k) + '">' + METRICS[k] + '</button>'; }).join('');
+  }
+  function renderStats() {
+    var v = $('#view-analises');
+    if (!flights.length) { v.innerHTML = emptyHtml(); return; }
+    var list = byPaxYear();
+    if (!list.length) { v.innerHTML = '<p class="nores">Nenhum voo neste filtro.</p>'; return; }
+    var s = calc(list), tot = s.tot, home = homeOf(byPax()), homeCountry = homeCountryOf(home);
+    var sorted = sortedFlights(list), first = sorted[sorted.length - 1], last = sorted[0];
+    var lapText = tot.km ? (tot.km / 40075).toLocaleString('pt-PT', { maximumFractionDigits: 1 }) + ' voltas à Terra' : '';
+    var tiles = [
+      ['Voos', fmtInt(tot.count), ''],
+      ['Distância', fmtInt(tot.km) + ' km', lapText],
+      ['Tempo no ar', tot.min ? Math.round(tot.min / 60) + ' h' : '—', s.noDur ? s.noDur + (s.noDur === 1 ? ' voo sem duração' : ' voos sem duração') : ''],
+      ['CO₂ estimado', tot.co2 ? fmtCo2(tot.co2) : '—', 'por passageiro'],
+      ['Países', Object.keys(s.countries).length, ''],
+      ['Aeroportos', Object.keys(s.ports).length, ''],
+      ['Cidades', Object.keys(s.cities).length, ''],
+      ['Companhias', Object.keys(s.lines).length, '']
+    ].map(function (t) { return '<div class="tile"><div class="k">' + t[0] + '</div><div class="v">' + t[1] + '</div>' + (t[2] ? '<div class="s">' + t[2] + '</div>' : '') + '</div>'; }).join('');
+
+    var recs = [];
+    if (s.longest) recs.push(['Voo mais longo', routeTxt(s.longest.f) + ' · ' + fmtInt(s.longest.km) + ' km']);
+    if (s.shortest && s.shortest.f !== s.longest.f) recs.push(['Voo mais curto', routeTxt(s.shortest.f) + ' · ' + fmtInt(s.shortest.km) + ' km']);
+    var rt = topOf(list, function (f) { return f.from && f.to ? [f.from, f.to].sort().join(' ↔ ') : ''; }); if (rt) recs.push(['Rota mais repetida', rt[0] + ' · ' + rt[1] + '×']);
+    var fav = topOf(list, function (f) { var c = f.toCity || f.to; return c && c !== home ? c : ''; }); if (fav) recs.push(['Destino favorito', fav[0] + ' · ' + fav[1] + '×']);
+    var air = topOf(list, function (f) { return f.airline; }); if (air) recs.push(['Companhia mais usada', air[0] + ' · ' + air[1] + '×']);
+    recs.push(['Primeiro voo', fl(first)]); recs.push(['Último voo', fl(last)]);
+    var recHtml = '<dl class="records">' + recs.map(function (r) { return '<div><dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd></div>'; }).join('') + '</dl>';
+
+    /* by year (ignores the year filter) */
+    var all = byPax(), ys = {}, minY = 9999, maxY = 0;
+    all.forEach(function (f) { var y = +f.date.slice(0, 4); minY = Math.min(minY, y); maxY = Math.max(maxY, y); (ys[y] = ys[y] || blank()); addTo(ys[y], f); });
+    var yrs = [], ymax = 1;
+    for (var y = minY; y <= maxY; y++) { var e = ys[y] || blank(); yrs.push([y, e]); ymax = Math.max(ymax, metricOf(e)); }
+    var ychart = '<div class="years">' + yrs.map(function (p) {
+      var val = metricOf(p[1]), h = Math.round(val / ymax * 130);
+      return '<div class="ycol" data-tip="' + p[0] + ': ' + esc(metricText(p[1])) + '"><span class="val">' + (val ? esc(metricText(p[1], true)) : '') + '</span><div class="bar' + (val ? '' : ' zero') + '" style="height:' + (val ? Math.max(h, 2) : 2) + 'px"></div></div>';
+    }).join('') + '</div><div class="yaxis">' + yrs.map(function (p) { return '<span>' + p[0] + '</span>'; }).join('') + '</div>';
+
+    /* ranking */
+    var g = GROUPS[ui.group], map = {};
+    function add(k, f) { if (!k) return; (map[k] = map[k] || (function () { var e = blank(); e.label = k; return e; })()); addTo(map[k], f); }
+    list.forEach(function (f) {
+      if (g.multi) { g.multi(f).forEach(function (k) { add(k, f); }); return; }
+      var k = g.key(f);
+      if (g.skipHome && (k === home || k === homeCountry)) return;
+      add(k, f);
+    });
+    var rank = Object.keys(map).map(function (k) { return map[k]; }).filter(function (e) { return metricOf(e) > 0; })
+      .sort(function (a, b) { return metricOf(b) - metricOf(a) || b.count - a.count || a.label.localeCompare(b.label, 'pt'); });
+    var shown = ui.all ? rank.slice(0, 60) : rank.slice(0, 10), rmax = shown.length ? metricOf(shown[0]) : 1;
+    var rows = shown.map(function (e) {
+      var w = Math.max(1, metricOf(e) / rmax * 100);
+      return '<button type="button" class="rk" data-rank="' + esc(e.label) + '" data-tip="' + esc(e.label + ': ' + metricText(e) + (ui.metric === 'count' ? '' : ' (' + e.count + ' voos)')) + '"><span class="lab">' + esc(e.label) + '</span><span class="track"><span class="fill" style="display:block;width:' + w + '%"></span></span><span class="num">' + esc(metricText(e)) + '</span></button>';
+    }).join('');
+    var gopts = Object.keys(GROUPS).map(function (k) { return '<option value="' + k + '"' + (k === ui.group ? ' selected' : '') + '>' + GROUPS[k].label + '</option>'; }).join('');
+    var notes = [];
+    if (ui.metric === 'km' && s.noKm) notes.push(s.noKm + (s.noKm === 1 ? ' voo' : ' voos') + ' sem distância (aeroporto desconhecido)');
+    if (ui.metric === 'min' && s.noDur) notes.push(s.noDur + (s.noDur === 1 ? ' voo' : ' voos') + ' sem duração (faltam horas ou aeroportos)');
+    if (g.skipHome) notes.push('Sem contar com ' + (ui.group === 'country' ? homeCountry : home) + ', a tua base');
+    var ytitle = { count: 'Voos por ano', km: 'Distância por ano (km)', min: 'Horas de voo por ano', co2: 'CO₂ estimado por ano' }[ui.metric];
+
+    v.innerHTML = '<div class="tiles">' + tiles + '</div>' + recHtml +
+      '<section class="panel-block"><header><h2>' + ytitle + '</h2><div class="seg" role="group" aria-label="Medida">' + metricSeg() + '</div></header>' + ychart + '</section>' +
+      '<section class="panel-block"><header><h2>' + esc(g.label) + ' · ' + METRICS[ui.metric].toLowerCase() + '</h2><div class="ctl"><select id="groupsel" aria-label="Agrupar por">' + gopts + '</select></div></header>' +
+      (rows ? '<div class="rank">' + rows + '</div>' : '<p class="muted">Sem dados para esta combinação.</p>') +
+      (rank.length > 10 ? '<button type="button" class="btn ghost more" id="btn-more">' + (ui.all ? 'Mostrar menos' : 'Ver todos (' + rank.length + ')') + '</button>' : '') +
+      (notes.length ? '<p class="caption">' + esc(notes.join('. ')) + '.</p>' : '') +
+      '<p class="caption">Distâncias em linha reta entre aeroportos. O CO₂ é uma estimativa grosseira por passageiro, a partir da distância e da classe.</p></section>';
+  }
+
+  /* ---------- render: map ---------- */
+  function renderMap() {
+    var v = $('#view-mapa');
+    if (!flights.length) { v.innerHTML = emptyHtml(); return; }
+    var list = byPaxYear(), routes = {}, ports = {}, skipped = 0;
+    list.forEach(function (f) {
+      if (!AP[f.from] || !AP[f.to] || f.from === f.to) { skipped++; return; }
+      var a = f.from < f.to ? f.from : f.to, b = f.from < f.to ? f.to : f.from, key = a + '-' + b;
+      routes[key] = routes[key] || { a: a, b: b, n: 0 }; routes[key].n++;
+      ports[f.from] = (ports[f.from] || 0) + 1; ports[f.to] = (ports[f.to] || 0) + 1;
+    });
+    var codes = Object.keys(ports);
+    if (!codes.length) { v.innerHTML = '<p class="nores">Nenhum voo com aeroportos reconhecidos neste filtro.</p>'; return; }
+    var minLo = 999, maxLo = -999, minLa = 999, maxLa = -999;
+    codes.forEach(function (c) { var p = AP[c]; minLo = Math.min(minLo, p.lon); maxLo = Math.max(maxLo, p.lon); minLa = Math.min(minLa, p.lat); maxLa = Math.max(maxLa, p.lat); });
+    var cx = (minLo + maxLo) / 2, cy = (minLa + maxLa) / 2, k = Math.max(Math.cos(cy * Math.PI / 180), 0.35);
+    var lonSpan = Math.min(Math.max((maxLo - minLo) * 1.2, 24), 360), latSpan = Math.max((maxLa - minLa) * 1.5, 14);
+    var asp = latSpan / (lonSpan * k);
+    if (asp < 0.45) latSpan = 0.45 * lonSpan * k; else if (asp > 0.85) lonSpan = Math.min(latSpan / (0.85 * k), 360);
+    var s = 1000 / (lonSpan * k), H = Math.round(latSpan * s), lo0 = cx - lonSpan / 2, la1 = cy + latSpan / 2;
+    function X(lon) { return (lon - lo0) * k * s; }
+    function Y(lat) { return (la1 - lat) * s; }
+    var step = [1, 2, 5, 10, 15, 20, 30, 45].filter(function (t) { return lonSpan / t <= 8; })[0] || 45, grid = '';
+    for (var lo = Math.ceil(lo0 / step) * step; lo <= lo0 + lonSpan; lo += step) {
+      var x = X(lo); grid += '<line x1="' + x.toFixed(1) + '" y1="0" x2="' + x.toFixed(1) + '" y2="' + H + '"/><text x="' + Math.min(x + 6, 925).toFixed(1) + '" y="' + (H - 8) + '">' + Math.abs(lo) + '°' + (lo < 0 ? 'O' : lo > 0 ? 'E' : '') + '</text>';
+    }
+    for (var la = Math.ceil((la1 - latSpan) / step) * step; la <= la1; la += step) {
+      var yy = Y(la); grid += '<line x1="0" y1="' + yy.toFixed(1) + '" x2="1000" y2="' + yy.toFixed(1) + '"/><text x="8" y="' + (yy - 6).toFixed(1) + '">' + Math.abs(la) + '°' + (la < 0 ? 'S' : la > 0 ? 'N' : '') + '</text>';
+    }
+    var arcs = Object.keys(routes).map(function (key) {
+      var r = routes[key], A = AP[r.a], B = AP[r.b], x1 = X(A.lon), y1 = Y(A.lat), x2 = X(B.lon), y2 = Y(B.lat);
+      var dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy) || 1, nx = dy / L, ny = -dx / L;
+      if (ny > 0 || (ny === 0 && nx < 0)) { nx = -nx; ny = -ny; }
+      var d = 'M' + x1.toFixed(1) + ' ' + y1.toFixed(1) + 'Q' + ((x1 + x2) / 2 + nx * L * 0.18).toFixed(1) + ' ' + ((y1 + y2) / 2 + ny * L * 0.18).toFixed(1) + ' ' + x2.toFixed(1) + ' ' + y2.toFixed(1);
+      var tip = esc(r.a + ' ↔ ' + r.b + ' · ' + r.n + (r.n === 1 ? ' voo' : ' voos'));
+      return '<path class="arc" d="' + d + '" style="stroke-width:' + (2 + Math.min(r.n, 8) * 0.8).toFixed(1) + 'px"/><path class="hit" d="' + d + '" data-tip="' + tip + '"/>';
+    }).join('');
+    var ordered = codes.slice().sort(function (a, b) { return ports[b] - ports[a]; }), placed = [], dots = '', labels = '';
+    ordered.forEach(function (c) {
+      var p = AP[c], px = X(p.lon), py = Y(p.lat), r = 5 + Math.sqrt(ports[c]) * 2.2;
+      dots += '<circle class="dot" cx="' + px.toFixed(1) + '" cy="' + py.toFixed(1) + '" r="' + r.toFixed(1) + '" data-tip="' + esc(c + ' · ' + p.city + ' · ' + ports[c] + (ports[c] === 1 ? ' voo' : ' voos')) + '"/>';
+      var clash = placed.some(function (q) { return Math.abs(q[0] - px) < 70 && Math.abs(q[1] - py) < 30; });
+      if (!clash) {
+        placed.push([px, py]);
+        var left = px > 900;
+        labels += '<text class="lbl" text-anchor="' + (left ? 'end' : 'start') + '" x="' + (left ? px - r - 6 : px + r + 6).toFixed(1) + '" y="' + (py + 8).toFixed(1) + '">' + esc(c) + '</text>';
+      }
+    });
+    v.innerHTML = '<section class="panel-block" style="margin-top:24px"><header><h2>Rotas</h2><span class="muted">' + Object.keys(routes).length + ' rotas · ' + codes.length + ' aeroportos</span></header>' +
+      '<svg class="mapsvg" viewBox="0 0 1000 ' + H + '" role="img" aria-label="Mapa das rotas voadas"><g class="mg">' + grid + '</g>' + arcs + dots + labels + '</svg>' +
+      '<p class="caption">Cada linha é uma rota, mais grossa quanto mais vezes foi voada. Os pontos crescem com o número de voos por aeroporto. A escala acompanha as tuas viagens e a grelha mostra graus de latitude e longitude.' +
+      (skipped ? ' ' + skipped + (skipped === 1 ? ' voo não aparece' : ' voos não aparecem') + ' por terem aeroportos desconhecidos.' : '') + '</p></section>';
+  }
+
+  /* ---------- render: yearly recap ---------- */
+  var lastCard = null;
+  function summaryData(list) {
+    var s = calc(list), t = s.tot, home = homeOf(byPax());
+    var who = ui.pax === 'all' ? names.me + ' + ' + names.kid : names[ui.pax];
+    var minY = Math.min.apply(null, list.map(function (f) { return +f.date.slice(0, 4); }));
+    var title = ui.year === 'all' ? 'Desde ' + minY : ui.year, rows = [];
+    rows.push(['Países', String(Object.keys(s.countries).length)]);
+    rows.push(['Aeroportos', String(Object.keys(s.ports).length)]);
+    var fav = topOf(list, function (f) { var c = f.toCity || f.to; return c && c !== home ? c : ''; }); if (fav) rows.push(['Destino favorito', fav[0] + ' · ' + fav[1] + '×']);
+    var air = topOf(list, function (f) { return f.airline; }); if (air) rows.push(['Companhia mais usada', air[0] + ' · ' + air[1] + '×']);
+    if (s.longest) rows.push(['Voo mais longo', routeTxt(s.longest.f) + ' · ' + fmtInt(s.longest.km) + ' km']);
+    if (t.co2) rows.push(['CO₂ estimado', fmtCo2(t.co2)]);
+    if (ui.year !== 'all') {
+      var py = String(+ui.year - 1), prev = calc(byPax().filter(function (f) { return f.date.slice(0, 4) === py; })).tot;
+      if (prev.count) rows.push(['Face a ' + py, signed(t.count - prev.count) + ' voos · ' + signed(t.km - prev.km) + ' km']);
+    }
+    return { title: String(title), who: who, big: [[fmtInt(t.count), t.count === 1 ? 'voo' : 'voos'], [fmtInt(t.km), 'km'], [t.min ? String(Math.round(t.min / 60)) : '—', 'horas']], rows: rows, slug: String(title).replace(/\s+/g, '-').toLowerCase() };
+  }
+  function renderSummary() {
+    var v = $('#view-resumo');
+    if (!flights.length) { v.innerHTML = emptyHtml(); return; }
+    var list = byPaxYear();
+    if (!list.length) { v.innerHTML = '<p class="nores">Nenhum voo neste filtro.</p>'; return; }
+    var d = summaryData(list); lastCard = d;
+    v.innerHTML = '<div class="recap"><div class="rc-year">' + esc(d.title) + '</div><div class="rc-who">' + esc(d.who) + '</div>' +
+      '<div class="rc-big">' + d.big.map(function (b) { return '<div><b>' + esc(b[0]) + '</b><span>' + esc(b[1]) + '</span></div>'; }).join('') + '</div>' +
+      '<dl class="rc-list">' + d.rows.map(function (r) { return '<div><dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd></div>'; }).join('') + '</dl></div>' +
+      (dl ? '<div class="actions" style="justify-content:flex-start"><button class="btn primary" id="btn-card" type="button">Guardar imagem</button></div>' : '');
+  }
+  function cssVar(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+  function drawCard(d) {
+    var c = document.createElement('canvas'); c.width = 1080; c.height = 1350;
+    var x = c.getContext('2d'), mono = '"IBM Plex Mono", ui-monospace, Menlo, monospace', sans = 'Inter, system-ui, sans-serif';
+    var bg = cssVar('--surface') || '#fff', ink = cssVar('--ink') || '#111', muted = cssVar('--muted') || '#666', acc = cssVar('--accent') || '#0B63A8', line = cssVar('--line') || '#ddd';
+    x.fillStyle = bg; x.fillRect(0, 0, 1080, 1350);
+    x.fillStyle = acc; x.fillRect(80, 100, 120, 8);
+    x.fillStyle = ink; x.font = '600 150px ' + mono; x.fillText(d.title, 80, 290);
+    x.fillStyle = muted; x.font = '500 40px ' + sans; x.fillText(d.who, 80, 355);
+    d.big.forEach(function (b, i) {
+      var bx = 80 + i * 330;
+      x.fillStyle = ink; x.font = '600 80px ' + mono; x.fillText(b[0], bx, 560);
+      x.fillStyle = muted; x.font = '500 36px ' + sans; x.fillText(b[1], bx, 612);
+    });
+    var y = 770;
+    d.rows.forEach(function (r) {
+      x.strokeStyle = line; x.lineWidth = 2; x.beginPath(); x.moveTo(80, y - 62); x.lineTo(1000, y - 62); x.stroke();
+      x.fillStyle = muted; x.font = '500 32px ' + sans; x.textAlign = 'left'; x.fillText(r[0], 80, y);
+      var size = 36; x.font = '500 ' + size + 'px ' + sans;
+      while (x.measureText(r[1]).width > 560 && size > 20) { size -= 2; x.font = '500 ' + size + 'px ' + sans; }
+      x.fillStyle = ink; x.textAlign = 'right'; x.fillText(r[1], 1000, y); x.textAlign = 'left';
+      y += 88;
+    });
+    x.fillStyle = muted; x.font = '500 30px ' + sans; x.fillText('Diário de Voos', 80, 1270);
+    return c;
+  }
+  async function saveCard() {
+    if (!lastCard || !dl) return;
+    try { if (document.fonts && document.fonts.ready) await document.fonts.ready; } catch (e) { /* fonts optional */ }
+    drawCard(lastCard).toBlob(function (b) {
+      if (!b) return;
+      dl.save({ filename: 'resumo-' + lastCard.slug + '.png', data: b }).then(function () { toast('Imagem guardada'); })
+        .catch(function (e) { if (e && e.code !== 'declined') toast('Não foi possível guardar a imagem.'); });
+    }, 'image/png');
+  }
+
+  function render() {
+    renderChrome();
+    if (ui.tab === 'voos') renderList(); else if (ui.tab === 'analises') renderStats(); else if (ui.tab === 'mapa') renderMap(); else renderSummary();
+  }
+
+  /* ---------- sheets ---------- */
+  function openSheet(id) { $(id).hidden = false; document.documentElement.classList.add('locked'); }
+  function closeSheets() {
+    document.querySelectorAll('.sheet').forEach(function (s) { s.hidden = true; });
+    document.documentElement.classList.remove('locked');
+    if (photoState.url) { try { URL.revokeObjectURL(photoState.url); } catch (e) {} photoState.url = ''; }
+  }
+  function toast(msg) { var t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.hidden = true; }, 3200); }
+  function errText(e) {
+    var c = e && e.code;
+    if (c === 'quota_exceeded' || c === 'quota_or_state') return 'O limite de armazenamento foi atingido.';
+    if (c === 'too_large') return 'A foto é demasiado grande.';
+    if (c === 'rate_limited' || c === 'resource_exhausted') return 'Demasiados pedidos seguidos. Espera um momento e tenta de novo.';
+    if (c === 'not_granted' || c === 'invalid_argument' || c === 'revoked') return 'Não foi possível guardar neste aparelho.';
+    return 'Não foi possível guardar. Tenta de novo.';
+  }
+
+  /* flight form */
+  var F = {};
+  ['date', 'flightNo', 'airline', 'from', 'fromCity', 'fromCountry', 'to', 'toCity', 'toCountry', 'dep', 'arr', 'duration', 'cabin', 'seat', 'aircraft', 'purpose', 'trip', 'notes'].forEach(function (k) { F[k] = $('#f-' + k); });
+  function paxChips(container, selected) {
+    container.innerHTML = ['me', 'kid', 'mia'].map(function (p) {
+      return '<label class="chip"><input type="checkbox" value="' + p + '"' + (selected.indexOf(p) >= 0 ? ' checked' : '') + '><span>' + esc(names[p]) + '</span></label>';
+    }).join('');
+  }
+  function checkedPax(container) { return Array.prototype.map.call(container.querySelectorAll('input:checked'), function (i) { return i.value; }); }
+  function setPhotoPreview(src) {
+    var pv = $('#f-pv');
+    pv.innerHTML = src ? '<img alt="" src="' + esc(src) + '">' : 'Sem foto';
+    $('#f-photo-rm').hidden = !src;
+  }
+  function todayIso() { var d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function openFlight(f, preset) {
+    editing = f || null; photoState = { blob: null, remove: false, url: '' };
+    var src = f || preset || {};
+    $('#f-title').textContent = f ? 'Editar voo' : (preset ? 'Voo de regresso' : 'Novo voo');
+    F.date.value = src.date || todayIso();
+    ['flightNo', 'airline', 'from', 'fromCity', 'fromCountry', 'to', 'toCity', 'toCountry', 'dep', 'arr', 'cabin', 'seat', 'aircraft', 'purpose', 'trip', 'notes'].forEach(function (k) { F[k].value = src[k] || ''; });
+    F.duration.value = src.duration ? Math.floor(src.duration / 60) + ':' + pad(src.duration % 60) : '';
+    F.duration.dataset.auto = ''; $('#f-dur-hint').textContent = ''; updateAutoDur();
+    ['fromCity', 'fromCountry', 'toCity', 'toCountry'].forEach(function (k) { F[k].dataset.auto = ''; });
+    paxChips($('#f-pax'), src.pax && src.pax.length ? src.pax : (ui.pax === 'mia' ? ['me', 'mia'] : ui.pax === 'kid' ? ['kid'] : ['me']));
+    $('#f-photo-wrap').hidden = !assets;
+    setPhotoPreview(f && f.photo ? window.__assetSrc(f.photo) : '');
+    $('#f-file').value = '';
+    $('#f-msg').textContent = '';
+    var del = $('#f-del'); del.hidden = !f; del.classList.remove('armed'); del.textContent = 'Apagar voo';
+    $('#f-return').hidden = !f;
+    $('#f-save').disabled = !db;
+    openSheet('#sheet-flight');
+    F[f ? 'flightNo' : 'from'].focus({ preventScroll: true });
+  }
+  function bindAirport(prefix) {
+    var code = F[prefix], city = F[prefix + 'City'], country = F[prefix + 'Country'];
+    code.addEventListener('input', function () {
+      code.value = code.value.toUpperCase().replace(/[^A-Z]/g, '');
+      var a = AP[code.value];
+      if (a) {
+        if (!city.value || city.dataset.auto) { city.value = a.city; city.dataset.auto = '1'; }
+        if (!country.value || country.dataset.auto) { country.value = a.country; country.dataset.auto = '1'; }
+      }
+    });
+    city.addEventListener('input', function () { city.dataset.auto = ''; });
+    country.addEventListener('input', function () { country.dataset.auto = ''; });
+  }
+  bindAirport('from'); bindAirport('to');
+  function updateAutoDur() {
+    var d = F.duration;
+    if (d.value !== '' && !d.dataset.auto) return;
+    var m = calcDur({ date: F.date.value, dep: F.dep.value, arr: F.arr.value, from: F.from.value.trim().toUpperCase(), to: F.to.value.trim().toUpperCase() });
+    d.value = m ? Math.floor(m / 60) + ':' + pad(m % 60) : ''; d.dataset.auto = m ? '1' : '';
+    $('#f-dur-hint').textContent = m ? 'Calculada com as horas locais e os fusos dos aeroportos.' : '';
+  }
+  ['date', 'dep', 'arr', 'from', 'to'].forEach(function (k) { F[k].addEventListener('input', updateAutoDur); F[k].addEventListener('change', updateAutoDur); });
+  F.duration.addEventListener('input', function () { F.duration.dataset.auto = ''; $('#f-dur-hint').textContent = ''; });
+  $('#f-flightNo').addEventListener('input', function (e) { e.target.value = e.target.value.toUpperCase(); });
+  $('#f-seat').addEventListener('input', function (e) { e.target.value = e.target.value.toUpperCase(); });
+
+  function shrink(file, max) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        var s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+        c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        c.toBlob(function (b) { b ? resolve(b) : reject(new Error('blob')); }, 'image/jpeg', 0.82);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('img')); };
+      img.src = url;
+    });
+  }
+  $('#f-file').addEventListener('change', function (e) {
+    var file = e.target.files && e.target.files[0]; if (!file) return;
+    shrink(file, 1800).then(function (blob) {
+      if (photoState.url) URL.revokeObjectURL(photoState.url);
+      photoState.blob = blob; photoState.remove = false; photoState.url = URL.createObjectURL(blob);
+      setPhotoPreview(photoState.url);
+    }).catch(function () { $('#f-msg').textContent = 'Não foi possível ler essa imagem. Tenta uma foto JPEG ou PNG.'; });
+  });
+  $('#f-photo-rm').addEventListener('click', function () {
+    photoState.blob = null; photoState.remove = true; $('#f-file').value = ''; setPhotoPreview('');
+  });
+
+  function readForm() {
+    var dur = F.duration.value.trim() ? parseDur(F.duration.value.trim()) : null;
+    return {
+      date: F.date.value, flightNo: F.flightNo.value.trim(), airline: F.airline.value.trim(),
+      from: F.from.value.trim(), fromCity: F.fromCity.value.trim(), fromCountry: F.fromCountry.value.trim(),
+      to: F.to.value.trim(), toCity: F.toCity.value.trim(), toCountry: F.toCountry.value.trim(),
+      dep: F.dep.value, arr: F.arr.value, duration: dur, durationRaw: F.duration.value.trim(),
+      cabin: F.cabin.value, seat: F.seat.value.trim(), aircraft: F.aircraft.value.trim(), purpose: F.purpose.value, trip: F.trip.value.trim(), notes: F.notes.value.trim(),
+      pax: checkedPax($('#f-pax'))
+    };
+  }
+  $('#f-form').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    if (!db) return;
+    var v = readForm(), msg = $('#f-msg');
+    if (!v.date) { msg.textContent = 'Indica a data do voo.'; return; }
+    if (!(v.from || v.fromCity) || !(v.to || v.toCity)) { msg.textContent = 'Indica a origem e o destino.'; return; }
+    if (!v.pax.length) { msg.textContent = 'Escolhe pelo menos um passageiro.'; return; }
+    if (v.durationRaw && v.duration == null) { msg.textContent = 'A duração deve ser como 2:15 ou 135 min.'; return; }
+    delete v.durationRaw;
+    msg.textContent = '';
+    var btn = $('#f-save'); btn.disabled = true; btn.textContent = 'A guardar…';
+    var oldPhoto = null, photo = editing ? (editing.photo || null) : null;
+    (async function () {
+      try {
+        if (photoState.remove) { oldPhoto = photo; photo = null; }
+        if (photoState.blob && assets) { var r = await assets.upload(photoState.blob, { type: 'image/jpeg' }); oldPhoto = photo || oldPhoto; photo = r.id; }
+        var data = Object.assign({}, v, { photo: photo });
+        if (editing) { data.createdAt = editing.createdAt || null; await db.collection('flights').doc(editing.id).set(data); }
+        else { data.createdAt = new Date().toISOString(); await db.collection('flights').add(data); }
+        if (oldPhoto && oldPhoto !== photo && assets) assets.delete(oldPhoto).catch(function () {});
+        closeSheets(); toast(editing ? 'Voo atualizado' : 'Voo guardado');
+      } catch (e) { msg.textContent = errText(e); }
+      finally { btn.disabled = false; btn.textContent = 'Guardar'; }
+    })();
+  });
+  $('#f-del').addEventListener('click', function () {
+    var b = $('#f-del');
+    if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = 'Confirmar: apagar'; setTimeout(function () { b.classList.remove('armed'); b.textContent = 'Apagar voo'; }, 4000); return; }
+    if (!editing || !db) return;
+    var f = editing;
+    db.collection('flights').doc(f.id).delete().then(function () {
+      if (f.photo && assets) assets.delete(f.photo).catch(function () {});
+      closeSheets(); toast('Voo apagado');
+    }).catch(function (e) { $('#f-msg').textContent = errText(e); });
+  });
+  $('#f-return').addEventListener('click', function () {
+    var f = editing; if (!f) return;
+    openFlight(null, { date: f.date, airline: f.airline, from: f.to, fromCity: f.toCity, fromCountry: f.toCountry, to: f.from, toCity: f.fromCity, toCountry: f.fromCountry, cabin: f.cabin, purpose: f.purpose, aircraft: '', pax: f.pax });
+    $('#f-title').textContent = 'Voo de regresso';
+  });
+
+  /* names */
+  $('#n-form').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var me = $('#n-me').value.trim() || 'Meir', kid = $('#n-kid').value.trim() || 'Família', mia = $('#n-mia').value.trim() || 'Mia';
+    if (!db) { $('#n-msg').textContent = 'Sem ligação aos dados.'; return; }
+    db.doc('meta/settings').set({ names: { me: me, kid: kid, mia: mia } }).then(function () { names = { me: me, kid: kid, mia: mia }; closeSheets(); render(); toast('Nomes guardados'); })
+      .catch(function (e) { $('#n-msg').textContent = errText(e); });
+  });
+
+  /* export */
+  function exportCsv() {
+    if (!dl) { toast('Exportar não está disponível aqui.'); return; }
+    var head = ['Data', 'Voo', 'Companhia', 'Origem', 'Cidade origem', 'Cidade destino', 'Destino', 'País origem', 'País destino', 'Partida', 'Chegada', 'Duração', 'Classe', 'Lugar', 'Avião', 'Motivo', 'Passageiros', 'Notas', 'Km', 'Viagem'];
+    var rows = sortedFlights(flights).reverse().map(function (f) {
+      var km = flightKm(f);
+      return [f.date, f.flightNo, f.airline, f.from, f.fromCity, f.toCity, f.to, f.fromCountry, f.toCountry, f.dep, f.arr, dur(f) ? Math.floor(dur(f) / 60) + ':' + pad(dur(f) % 60) : '', f.cabin, f.seat, f.aircraft, f.purpose, paxOf(f).map(function (p) { return names[p]; }).join(' + '), f.notes, km ? Math.round(km) : '', f.trip];
+    });
+    var csv = '﻿' + [head].concat(rows).map(function (r) { return r.map(csvCell).join(';'); }).join('\r\n');
+    dl.save({ filename: 'diario-de-voos.csv', data: csv }).then(function () { toast('Ficheiro guardado'); }).catch(function (e) { if (e && e.code !== 'declined') toast('Não foi possível guardar o ficheiro.'); });
+  }
+
+  /* ---------- import ---------- */
+  var IFIELDS = [
+    ['date', 'Data', ['data', 'date', 'dia', 'data do voo', 'data voo']],
+    ['flightNo', 'Nº do voo', ['voo', 'n voo', 'no voo', 'nr voo', 'num voo', 'numero voo', 'numero do voo', 'flight', 'flight number', 'flight no', 'flightno']],
+    ['airline', 'Companhia', ['companhia', 'companhia aerea', 'airline', 'cia', 'operadora', 'carrier']],
+    ['fromCity', 'Cidade de origem', ['cidade origem', 'origem cidade', 'from city']],
+    ['toCity', 'Cidade de destino', ['cidade destino', 'destino cidade', 'to city']],
+    ['from', 'Origem', ['origem', 'from', 'origin', 'aeroporto origem', 'partida de']],
+    ['to', 'Destino', ['destino', 'to', 'destination', 'aeroporto destino', 'para']],
+    ['route', 'Rota (origem-destino)', ['rota', 'route', 'trajeto', 'percurso']],
+    ['dep', 'Hora de partida', ['partida', 'hora partida', 'hora de partida', 'saida', 'hora saida', 'departure', 'dep', 'etd']],
+    ['arr', 'Hora de chegada', ['chegada', 'hora chegada', 'hora de chegada', 'arrival', 'arr', 'eta']],
+    ['duration', 'Duração', ['duracao', 'duration', 'tempo', 'tempo de voo', 'horas de voo']],
+    ['cabin', 'Classe', ['classe', 'class', 'cabin', 'cabine']],
+    ['seat', 'Lugar', ['lugar', 'seat', 'assento']],
+    ['aircraft', 'Avião', ['aviao', 'aircraft', 'aeronave', 'modelo', 'tipo de aviao']],
+    ['purpose', 'Motivo', ['motivo', 'purpose', 'razao', 'tipo de viagem', 'finalidade']],
+    ['pax', 'Passageiros', ['passageiros', 'passageiro', 'pax', 'quem']],
+    ['notes', 'Notas', ['notas', 'nota', 'observacoes', 'obs', 'notes', 'comentarios']],
+    ['trip', 'Viagem', ['viagem', 'trip', 'nome da viagem']]
+  ];
+  var imp = { wb: null, table: [], headers: [], body: [], map: {}, flights: [] };
+
+  function guessMap(headers) {
+    var nh = headers.map(norm), used = {}, map = {};
+    IFIELDS.forEach(function (f) { map[f[0]] = -1; });
+    IFIELDS.forEach(function (f) {
+      var i = nh.findIndex(function (h, idx) { return !used[idx] && h && f[2].indexOf(h) >= 0; });
+      if (i >= 0) { map[f[0]] = i; used[i] = 1; }
+    });
+    IFIELDS.forEach(function (f) {
+      if (map[f[0]] >= 0) return;
+      var i = nh.findIndex(function (h, idx) { return !used[idx] && h && f[2].some(function (s) { return s.length > 3 && (' ' + h + ' ').indexOf(' ' + s + ' ') >= 0; }); });
+      if (i >= 0) { map[f[0]] = i; used[i] = 1; }
+    });
+    return map;
+  }
+  function loadTable(rows) {
+    var hi = rows.findIndex(function (r) { return r.filter(function (c) { return String(c).trim() !== ''; }).length >= 3; });
+    if (hi < 0) throw new Error('empty');
+    imp.headers = rows[hi].map(function (c, i) { return String(c).trim() || 'Coluna ' + (i + 1); });
+    imp.body = rows.slice(hi + 1).filter(function (r) { return r.some(function (c) { return String(c).trim() !== ''; }); });
+    imp.map = guessMap(imp.headers);
+    $('#i-map').innerHTML = IFIELDS.map(function (f) {
+      return '<label class="fld"><span>' + f[1] + '</span><select data-field="' + f[0] + '"><option value="-1">— não importar —</option>' +
+        imp.headers.map(function (h, i) { return '<option value="' + i + '"' + (imp.map[f[0]] === i ? ' selected' : '') + '>' + esc(h) + '</option>'; }).join('') + '</select></label>';
+    }).join('');
+    paxChips($('#i-pax'), ['me']);
+    $('#i-body').hidden = false;
+    refreshImport();
+  }
+  function rowToFlight(row, defPax) {
+    function g(k) { var i = imp.map[k]; return i >= 0 ? row[i] : ''; }
+    var date = parseDate(g('date')); if (!date) return null;
+    var a, b;
+    if (imp.map.route >= 0 && !(imp.map.from >= 0 && imp.map.to >= 0)) { var r = splitRoute(g('route')); if (!r) return null; a = parseAirport(r[0]); b = parseAirport(r[1]); }
+    else { a = parseAirport(g('from')); b = parseAirport(g('to')); }
+    var fc = String(g('fromCity') || '').trim(), tc = String(g('toCity') || '').trim();
+    if (fc) a.city = fc; if (tc) b.city = tc;
+    if (!(a.code || a.city) || !(b.code || b.city)) return null;
+    var pax = defPax;
+    var pv = norm(g('pax'));
+    if (pv) {
+      var got = []; if (pv.indexOf(norm(names.me)) >= 0) got.push('me'); if (pv.indexOf(norm(names.kid)) >= 0) got.push('kid'); if (pv.indexOf(norm(names.mia)) >= 0) got.push('mia');
+      if (got.length) pax = got;
+    }
+    var out = {
+      date: date, flightNo: String(g('flightNo') || '').trim().toUpperCase(), airline: String(g('airline') || '').trim(),
+      from: a.code, fromCity: a.city, fromCountry: a.country, to: b.code, toCity: b.city, toCountry: b.country,
+      dep: parseTime(g('dep')), arr: parseTime(g('arr')), duration: parseDur(g('duration')),
+      cabin: String(g('cabin') || '').trim(), seat: String(g('seat') || '').trim().toUpperCase(), aircraft: String(g('aircraft') || '').trim(),
+      purpose: String(g('purpose') || '').trim(), notes: String(g('notes') || '').trim(), pax: pax, photo: null, trip: String(g('trip') || '').trim()
+    };
+    if (!out.duration) out.duration = calcDur(out);
+    return out;
+  }
+  function dupKey(f) { return [f.date, f.flightNo, f.from || f.fromCity, f.to || f.toCity, f.dep].join('|'); }
+  function refreshImport() {
+    var defPax = checkedPax($('#i-pax')); if (!defPax.length) defPax = ['me'];
+    var have = {}; flights.forEach(function (f) { have[dupKey(f)] = 1; });
+    var ok = [], bad = 0, dup = 0, seen = {};
+    imp.body.forEach(function (r) {
+      var f = rowToFlight(r, defPax); if (!f) { bad++; return; }
+      var k = dupKey(f); if (have[k] || seen[k]) { dup++; return; } seen[k] = 1; ok.push(f);
+    });
+    imp.flights = ok;
+    var prev = $('#i-prev');
+    prev.textContent = ok.length + (ok.length === 1 ? ' voo pronto a importar' : ' voos prontos a importar') + (dup ? ' · ' + dup + ' já existem' : '') + (bad ? ' · ' + bad + ' ignorados (sem data, origem ou destino)' : '') + '.';
+    $('#i-table').innerHTML = ok.length ? '<table><thead><tr><th>Data</th><th>Rota</th><th>Voo</th><th>Companhia</th><th>Partida</th></tr></thead><tbody>' +
+      ok.slice(0, 4).map(function (f) { return '<tr><td>' + esc(f.date) + '</td><td>' + esc((f.from || f.fromCity) + ' → ' + (f.to || f.toCity)) + '</td><td>' + esc(f.flightNo) + '</td><td>' + esc(f.airline) + '</td><td>' + esc(f.dep) + '</td></tr>'; }).join('') + '</tbody></table>' : '';
+    $('#i-go').disabled = !ok.length || !db;
+    $('#i-go').textContent = ok.length ? 'Importar ' + ok.length + (ok.length === 1 ? ' voo' : ' voos') : 'Importar';
+  }
+  function openImport() {
+    imp = { wb: null, table: [], headers: [], body: [], map: {}, flights: [] };
+    $('#i-file').value = ''; $('#i-body').hidden = true; $('#i-err').textContent = ''; $('#i-msg').textContent = ''; $('#i-prog').hidden = true; $('#i-sheetwrap').hidden = true;
+    openSheet('#sheet-import');
+  }
+  function sheetRows(name) { return XLSX.utils.sheet_to_json(imp.wb.Sheets[name], { header: 1, raw: true, defval: '' }); }
+  $('#i-file').addEventListener('change', async function (e) {
+    var file = e.target.files && e.target.files[0]; if (!file) return;
+    var err = $('#i-err'); err.textContent = '';
+    try {
+      if (/\.(csv|txt)$/i.test(file.name)) { loadTable(parseCSV(await file.text())); return; }
+      if (!window.XLSX) { err.textContent = 'O leitor de Excel ainda não carregou. Espera um segundo e tenta de novo, ou grava o ficheiro como CSV.'; return; }
+      imp.wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+      var sel = $('#i-sheet'), best = imp.wb.SheetNames[0], bestN = -1;
+      imp.wb.SheetNames.forEach(function (n) { var c = sheetRows(n).length; if (c > bestN) { bestN = c; best = n; } });
+      sel.innerHTML = imp.wb.SheetNames.map(function (n) { return '<option' + (n === best ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('');
+      $('#i-sheetwrap').hidden = imp.wb.SheetNames.length < 2;
+      loadTable(sheetRows(best));
+    } catch (x) { err.textContent = 'Não consegui ler esse ficheiro. Confirma que a primeira linha tem os nomes das colunas.'; $('#i-body').hidden = true; }
+  });
+  $('#i-sheet').addEventListener('change', function (e) { try { loadTable(sheetRows(e.target.value)); } catch (x) { $('#i-err').textContent = 'Essa folha está vazia.'; } });
+  $('#i-map').addEventListener('change', function (e) { var f = e.target.dataset.field; if (f) { imp.map[f] = +e.target.value; refreshImport(); } });
+  $('#i-pax').addEventListener('change', refreshImport);
+  $('#i-go').addEventListener('click', async function () {
+    if (!db || !imp.flights.length) return;
+    var go = $('#i-go'), msg = $('#i-msg'), prog = $('#i-prog'), bar = prog.firstElementChild;
+    var queue = imp.flights.slice(), total = queue.length, done = 0, failed = 0, stamp = new Date().toISOString();
+    go.disabled = true; prog.hidden = false; msg.textContent = '';
+    async function worker() {
+      while (queue.length) {
+        var f = queue.shift(); f.createdAt = stamp;
+        try { await db.collection('flights').add(f); done++; }
+        catch (e) {
+          if (e && e.code === 'resource_exhausted') { await new Promise(function (r) { setTimeout(r, 1200); }); try { await db.collection('flights').add(f); done++; } catch (e2) { failed++; msg.textContent = errText(e2); } }
+          else { failed++; msg.textContent = errText(e); }
+        }
+        bar.style.width = Math.round((done + failed) / total * 100) + '%';
+      }
+    }
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    if (!failed) { closeSheets(); toast(done + (done === 1 ? ' voo importado' : ' voos importados')); }
+    else { msg.textContent = done + ' importados, ' + failed + ' falharam. ' + msg.textContent; go.disabled = false; }
+  });
+
+  /* ---------- mark Mia on every flight from a date onward ---------- */
+  function miaTargets() { var d = $('#m-from').value; return d ? flights.filter(function (f) { return f.date >= d && paxOf(f).indexOf('mia') < 0; }) : []; }
+  function refreshMia() { var n = miaTargets().length; $('#m-count').textContent = $('#m-from').value ? n + (n === 1 ? ' voo' : ' voos') : '—'; $('#m-go').disabled = !n || !db; }
+  function openMia() { $('#m-from').value = ''; $('#m-msg').textContent = ''; refreshMia(); openSheet('#sheet-mia'); }
+  $('#m-from').addEventListener('input', refreshMia); $('#m-from').addEventListener('change', refreshMia);
+  $('#m-go').addEventListener('click', async function () {
+    var queue = miaTargets(), done = 0, failed = 0, go = $('#m-go'), msg = $('#m-msg');
+    if (!db || !queue.length) return;
+    go.disabled = true; msg.textContent = '';
+    async function worker() {
+      while (queue.length) {
+        var f = queue.shift(), data = Object.assign({}, f); delete data.id; data.pax = paxOf(f).concat('mia');
+        try { await db.collection('flights').doc(f.id).set(data); done++; } catch (e) { failed++; msg.textContent = errText(e); }
+      }
+    }
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    if (!failed) { closeSheets(); toast(done + (done === 1 ? ' voo marcado' : ' voos marcados')); }
+    else { msg.textContent = done + ' marcados, ' + failed + ' falharam. ' + msg.textContent; refreshMia(); }
+  });
+
+  /* ---------- events ---------- */
+  document.addEventListener('click', function (e) {
+    var t = e.target;
+    var c;
+    if ((c = t.closest('[data-close]'))) { closeSheets(); return; }
+    if ((c = t.closest('[data-tab]'))) {
+      ui.tab = c.dataset.tab;
+      if (ui.tab === 'resumo' && ui.year === 'all' && flights.length) ui.year = String(Math.max.apply(null, flights.map(function (f) { return +f.date.slice(0, 4); })));
+      render(); return;
+    }
+    if ((c = t.closest('[data-pax]'))) { ui.pax = c.dataset.pax; render(); return; }
+    if ((c = t.closest('[data-edit]'))) { var f = flights.find(function (x) { return x.id === c.dataset.edit; }); if (f) openFlight(f); return; }
+    if ((c = t.closest('[data-photo]'))) {
+      var pf = flights.find(function (x) { return x.id === c.dataset.photo; }); if (!pf) return;
+      $('#lb-img').src = window.__assetSrc(pf.photo);
+      $('#lb-cap').textContent = pf.date + ' · ' + (pf.from || pf.fromCity) + ' → ' + (pf.to || pf.toCity);
+      $('#lightbox').hidden = false; return;
+    }
+    if ((c = t.closest('[data-metric]'))) { ui.metric = c.dataset.metric; render(); return; }
+    if ((c = t.closest('[data-rank]'))) { ui.q = c.dataset.rank; $('#q').value = ui.q; ui.tab = 'voos'; render(); window.scrollTo(0, 0); return; }
+    if ((c = t.closest('[data-act]'))) {
+      var a = c.dataset.act;
+      if (a === 'new') openFlight(null); else if (a === 'import') openImport(); else if (a === 'export') exportCsv(); else if (a === 'mia') openMia(); else if (a === 'backup') window.__backup.save(); else if (a === 'restore') $('#restore-file').click();
+      else if (a === 'names') { $('#n-me').value = names.me; $('#n-kid').value = names.kid; $('#n-mia').value = names.mia; $('#n-msg').textContent = ''; openSheet('#sheet-names'); }
+      return;
+    }
+    if (t.closest('#btn-card')) { saveCard(); return; }
+    if (t.closest('#btn-more')) { ui.all = !ui.all; render(); return; }
+    if (t.closest('#lightbox')) { $('#lightbox').hidden = true; $('#lb-img').removeAttribute('src'); }
+  });
+  $('#btn-new').addEventListener('click', function () { openFlight(null); });
+  $('#yearsel').addEventListener('change', function (e) { ui.year = e.target.value; render(); });
+  $('#q').addEventListener('input', function (e) { ui.q = e.target.value; renderList(); });
+  document.addEventListener('change', function (e) { if (e.target.id === 'groupsel') { ui.group = e.target.value; ui.all = false; renderStats(); } });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { if (!$('#lightbox').hidden) { $('#lightbox').hidden = true; } else closeSheets(); }
+  });
+  document.addEventListener('pointermove', function (e) {
+    var t = e.target.closest ? e.target.closest('[data-tip]') : null;
+    if (!t) { tipEl.hidden = true; return; }
+    tipEl.textContent = t.dataset.tip; tipEl.hidden = false;
+    var x = Math.min(e.clientX + 12, window.innerWidth - tipEl.offsetWidth - 8), y = e.clientY - tipEl.offsetHeight - 12;
+    tipEl.style.left = Math.max(8, x) + 'px'; tipEl.style.top = Math.max(8, y < 8 ? e.clientY + 18 : y) + 'px';
+  });
+  document.addEventListener('pointerleave', function () { tipEl.hidden = true; });
+
+  window.addEventListener('diario-toast', function (e) { toast(e.detail); });
+
+  /* ---------- boot ---------- */
+  $('#dl-airports').innerHTML = Object.keys(AP).sort().map(function (c) { return '<option value="' + c + '">' + esc(AP[c].city) + '</option>'; }).join('');
+  render();
+
+  (async function () {
+    if (!window.claude || !window.claude.use) { dbProblem = 'Este navegador não permite guardar dados no aparelho.'; setStatus(''); render(); return; }
+    try { db = await window.claude.use('db'); } catch (e) { db = null; }
+    try { assets = await window.claude.use('assets'); } catch (e) { assets = null; }
+    try { dl = await window.claude.use('downloads'); } catch (e) { dl = null; }
+    if (!db) { dbProblem = 'Este navegador não permite guardar dados no aparelho. Abre a app fora de um separador privado.'; render(); return; }
+    var timer = setTimeout(function () { if (!loaded) setStatus('A ligação aos dados está lenta. Os voos aparecem assim que responder.'); }, 10000);
+    db.collection('flights').onSnapshot(function (snap) {
+      if (snap.metadata.fromCache && snap.empty) return;
+      if (!snap.metadata.fromCache) { loaded = true; clearTimeout(timer); setStatus(''); }
+      flights = snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); }).filter(function (f) { return f.date; });
+      render();
+    }, function () { clearTimeout(timer); dbProblem = 'Não foi possível ler os voos guardados neste aparelho.'; render(); });
+    db.doc('meta/settings').onSnapshot(function (s) {
+      if (s.exists) { var n = (s.data() || {}).names; if (n) { names = { me: n.me || names.me, kid: n.kid || names.kid, mia: n.mia || names.mia }; render(); } }
+    }, function () {});
+  })();
+})();
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" async></script>
+
+</body>
+</html>
